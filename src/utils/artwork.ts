@@ -152,8 +152,9 @@ export async function setCachedCover(key: string, url: string | null): Promise<v
   } catch (_) {}
 }
 
-// In-memory session cache for fast instant lookups
+// In-memory session cache for fast instant lookups + in-flight dedup (saves redundant requests)
 const sessionCache = new Map<string, string | null>();
+const inFlightCoverMap = new Map<string, Promise<string | null>>();
 
 // Throttled request queue to prevent Apple rate limits
 let queue: Array<() => Promise<void>> = [];
@@ -442,7 +443,11 @@ export async function fetchItunesCover(title: string, artist: string, album?: st
     return cached;
   }
 
-  return new Promise((resolve) => {
+  if (inFlightCoverMap.has(cacheKey)) {
+    return inFlightCoverMap.get(cacheKey)!;
+  }
+
+  const promise = new Promise<string | null>((resolve) => {
     queue.push(async () => {
       try {
         const queryTerm = primaryArtist ? `${primaryArtist} ${cleanTitle}` : cleanTitle;
@@ -539,5 +544,10 @@ export async function fetchItunesCover(title: string, artist: string, album?: st
       }
     });
     processQueue();
+  });
+
+  inFlightCoverMap.set(cacheKey, promise);
+  return promise.finally(() => {
+    inFlightCoverMap.delete(cacheKey);
   });
 }

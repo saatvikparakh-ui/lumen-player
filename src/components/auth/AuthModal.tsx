@@ -84,7 +84,7 @@ export const AuthModal: React.FC<Props> = ({
 
   const strength = getPasswordStrength(signupPassword);
 
-  // Environment check: Electron popups are blocked by Google OAuth
+  // Environment check: Electron desktop & Capacitor native APK hide Google OAuth browser popup so login stays 100% in-app
   const isElectron = typeof window !== 'undefined' && (
     Boolean((window as any).isElectron) ||
     Boolean((window as any).electron) ||
@@ -93,6 +93,8 @@ export const AuthModal: React.FC<Props> = ({
     navigator.userAgent.includes('Electron') ||
     window.location.protocol === 'file:'
   );
+  const isCapacitorNative = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+  const hideExternalGoogleSignIn = isElectron || isCapacitorNative;
 
   // 1. Sign In
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -283,16 +285,18 @@ export const AuthModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Desktop App Guidance */}
-          {tab !== 'forgot' && isElectron && (
+          {/* Native App Guidance (Email & Guest 100% in-app) */}
+          {tab !== 'forgot' && hideExternalGoogleSignIn && (
             <div className="p-2.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between text-xs text-white/60">
               <span>Sign in with Email & Password or Guest</span>
-              <span className="px-2 py-0.5 rounded-md bg-lumen-cyan/15 text-lumen-cyan font-mono text-[10px] font-bold">DESKTOP</span>
+              <span className="px-2 py-0.5 rounded-md bg-lumen-cyan/15 text-lumen-cyan font-mono text-[10px] font-bold">
+                {isCapacitorNative ? 'IN-APP' : 'DESKTOP'}
+              </span>
             </div>
           )}
 
-          {/* Quick Google Sign In (Web / Mobile only, hidden on Desktop) */}
-          {tab !== 'forgot' && !isElectron && (
+          {/* Quick Google Sign In (Web Browser only) */}
+          {tab !== 'forgot' && !hideExternalGoogleSignIn && (
             <>
               <button
                 type="button"

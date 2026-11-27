@@ -290,10 +290,10 @@ export const App: React.FC = () => {
       const payload = ordered.slice(0, 4).map(pl => ({
         id: pl.id,
         name: pl.name || 'Playlist',
-        coverUrl: pl.coverUrl || '',
+        coverUrl: pl.coverUrl ? (getArtworkUrl(pl.coverUrl, 160) || pl.coverUrl) : '',
         coverColor: pl.coverColor || '#63E8FF',
         trackCovers: (pl.tracks || [])
-          .map(t => t.artworkUrl)
+          .map(t => (t.artworkUrl ? (getArtworkUrl(t.artworkUrl, 140) || t.artworkUrl) : null))
           .filter((u): u is string => Boolean(u))
           .slice(0, 4)
       }));
@@ -366,8 +366,9 @@ export const App: React.FC = () => {
     });
 
     AudioEngine.init();
-    if (currentTrack) {
-      AudioEngine.setInitialTrack(currentTrack);
+    const initialTrack = restored.track || currentTrack;
+    if (initialTrack) {
+      AudioEngine.setInitialTrack(initialTrack);
     }
     AudioEngine.onTrackChange((track) => {
       setCurrentTrack(track);
@@ -442,7 +443,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      const renderInterval = isPhone ? 180 : isTvMode ? 120 : 95;
+      const renderInterval = isPhone ? 75 : isTvMode ? 100 : 75;
       if (now - lastRenderTime >= renderInterval) {
         lastRenderTime = now;
         AudioEngine.getFrequencyData(freqData);
@@ -1082,7 +1083,7 @@ export const App: React.FC = () => {
           <div 
             data-lumen-ambient-backdrop="true"
             className={`pointer-events-none fixed inset-0 overflow-hidden z-0 transition-opacity duration-1000 ${
-              activeBackdropUrl ? (isPlaying ? 'opacity-90' : 'opacity-55') : 'opacity-0'
+              activeBackdropUrl ? (isPlaying ? 'opacity-95' : 'opacity-75') : 'opacity-0'
             }`}
             style={{
               transform: 'translate3d(0, 0, 0)',
@@ -1107,7 +1108,7 @@ export const App: React.FC = () => {
                         .catch(() => {});
                     }
                   }}
-                  className="w-full h-full object-cover filter blur-[28px] sm:blur-[64px] saturate-150 scale-115 select-none"
+                  className="w-full h-full object-cover filter blur-[30px] sm:blur-[52px] saturate-[1.65] brightness-[0.88] scale-115 select-none"
                   style={{
                     transform: isPhone ? 'scale(1.15) translate3d(0, 0, 0)' : `scale(${1.15 + (bassScale - 1) * 0.08}) translate3d(0, 0, 0)`,
                     WebkitTransform: isPhone ? 'scale(1.15) translate3d(0, 0, 0)' : `scale(${1.15 + (bassScale - 1) * 0.08}) translate3d(0, 0, 0)`,
@@ -1115,10 +1116,10 @@ export const App: React.FC = () => {
                     WebkitBackfaceVisibility: 'hidden'
                   }}
                 />
-                {/* Ambient vignette and subtle color enhancement - optimized for mobile & desktop contrast */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-black/65" />
+                {/* Balanced atmospheric vignette keeping blurred album art lush and prominent in Normal Mode */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-black/48" />
                 <div 
-                  className="absolute inset-0 opacity-25 mix-blend-color-dodge transition-colors duration-1000"
+                  className="absolute inset-0 opacity-30 mix-blend-color-dodge transition-colors duration-1000"
                   style={{ backgroundColor: dominantColor }}
                 />
               </>

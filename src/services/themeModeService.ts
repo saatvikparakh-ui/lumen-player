@@ -5,11 +5,14 @@ const PURE_DARK_EVENT = 'lumen:pure_dark_changed';
 
 export function getPureDarkMode(storage?: Pick<Storage, 'getItem'> | null): boolean {
   const store = storage !== undefined ? storage : (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!store) return false;
+  if (!store) return true;
   try {
-    return store.getItem(PURE_DARK_STORAGE_KEY) === 'true';
+    const raw = store.getItem(PURE_DARK_STORAGE_KEY);
+    // Default to Pure Dark Mode when user has not explicitly switched it off
+    if (raw === null) return true;
+    return raw === 'true';
   } catch {
-    return false;
+    return true;
   }
 }
 

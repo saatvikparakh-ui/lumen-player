@@ -22,9 +22,9 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:fontFamily="sans-serif-bold"
-            android:text="Library"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:text="Your Library"
+            android:textColor="#F8FAFC"
+            android:textSize="13.5sp" />
 
         <TextView
             android:id="@+id/widget_lib_open_all"
@@ -32,149 +32,199 @@
             android:layout_height="wrap_content"
             android:background="@drawable/widget_tag_bg"
             android:fontFamily="sans-serif-medium"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
+            android:paddingStart="9dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="3dp"
             android:text="Playlists"
             android:textColor="#63E8FF"
             android:textSize="10sp" />
     </LinearLayout>
 
-    <!-- 4-Playlist Horizontal 3D Cover Row -->
+    <!-- 2x2 Matte Dark Playlist Tile Grid -->
     <LinearLayout
         android:id="@+id/widget_lib_row"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8dp"
         android:layout_weight="1"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
-        <!-- Playlist 1 -->
+        <!-- Row 1: Playlists 1 & 2 -->
         <LinearLayout
-            android:id="@+id/widget_lib_card_1"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/widget_lib_art_1"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_disc" />
+            <LinearLayout
+                android:id="@+id/widget_lib_card_1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_tile_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp">
 
-            <TextView
-                android:id="@+id/widget_lib_title_1"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="Playlist"
-                android:textColor="#F1F4FC"
-                android:textSize="10sp" />
+                <ImageView
+                    android:id="@+id/widget_lib_art_1"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_disc" />
+
+                <TextView
+                    android:id="@+id/widget_lib_title_1"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="2"
+                    android:text="Playlist"
+                    android:textColor="#F1F4FC"
+                    android:textSize="11sp" />
+
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:alpha="0.55"
+                    android:src="@drawable/ic_widget_arrow_right" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_lib_card_2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_tile_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp">
+
+                <ImageView
+                    android:id="@+id/widget_lib_art_2"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_disc" />
+
+                <TextView
+                    android:id="@+id/widget_lib_title_2"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#E2E8F0"
+                    android:textSize="11sp" />
+
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:alpha="0.55"
+                    android:src="@drawable/ic_widget_arrow_right" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Playlist 2 -->
+        <!-- Row 2: Playlists 3 & 4 -->
         <LinearLayout
-            android:id="@+id/widget_lib_card_2"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="2dp"
-            android:layout_marginEnd="2dp"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/widget_lib_art_2"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_disc" />
+            <LinearLayout
+                android:id="@+id/widget_lib_card_3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_tile_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp">
 
-            <TextView
-                android:id="@+id/widget_lib_title_2"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#D6DCE8"
-                android:textSize="10sp" />
-        </LinearLayout>
+                <ImageView
+                    android:id="@+id/widget_lib_art_3"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_disc" />
 
-        <!-- Playlist 3 -->
-        <LinearLayout
-            android:id="@+id/widget_lib_card_3"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="2dp"
-            android:layout_marginEnd="2dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
+                <TextView
+                    android:id="@+id/widget_lib_title_3"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#E2E8F0"
+                    android:textSize="11sp" />
 
-            <ImageView
-                android:id="@+id/widget_lib_art_3"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_disc" />
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:alpha="0.55"
+                    android:src="@drawable/ic_widget_arrow_right" />
+            </LinearLayout>
 
-            <TextView
-                android:id="@+id/widget_lib_title_3"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#D6DCE8"
-                android:textSize="10sp" />
-        </LinearLayout>
+            <LinearLayout
+                android:id="@+id/widget_lib_card_4"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/widget_tile_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp">
 
-        <!-- Playlist 4 -->
-        <LinearLayout
-            android:id="@+id/widget_lib_card_4"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="4dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
+                <ImageView
+                    android:id="@+id/widget_lib_art_4"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_disc" />
 
-            <ImageView
-                android:id="@+id/widget_lib_art_4"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_widget_disc" />
+                <TextView
+                    android:id="@+id/widget_lib_title_4"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="2"
+                    android:text=""
+                    android:textColor="#E2E8F0"
+                    android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/widget_lib_title_4"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text=""
-                android:textColor="#D6DCE8"
-                android:textSize="10sp" />
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:alpha="0.55"
+                    android:src="@drawable/ic_widget_arrow_right" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

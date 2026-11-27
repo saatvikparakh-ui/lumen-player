@@ -1,25 +1,25 @@
 {
-  "appVersion": "1.1.2",
-  "webBundleVersion": "1.1.2",
-  "minNativeVersionCode": 13,
+  "appVersion": "1.1.3",
+  "webBundleVersion": "1.1.3",
+  "minNativeVersionCode": 14,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "552b6268ffcd87b290b295d554143a80712db4b95c15df09318c0e3dc87f3795",
+  "webBundleSha256": "1670c0c4654bc5100977a3bcffce48245831e4167f2beb3d327abd253a7f72b7",
   "androidNative": {
-    "versionCode": 13,
-    "versionName": "1.1.2",
+    "versionCode": 14,
+    "versionName": "1.1.3",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "2344eb80f258d193881aceb5ca8a983b84fabef91bb6beb70c97969c59a50b6d",
-    "releaseNotes": "Lumen v1.1.2 — 3-column floating mobile Library, smart Android back navigation, and Pure Dark (OLED Black) mode."
+    "apkSha256": "ec641b07747772f6f75072ac654d7cbd59869a5bfe253648a58bbafc8d51aa45",
+    "releaseNotes": "Lumen v1.1.3 — Floating beat-reactive player sidebars, Pure Dark default, in-app login fix, redesigned Library & Now Playing widgets, and Smart Data Saver."
   },
   "windows": {
-    "version": "1.1.2",
+    "version": "1.1.3",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "1b9cf8003eb64beb4d62aca6d550e6ba41f9c13779ac06c52f7ecc18ef5ec563",
-    "releaseNotes": "Lumen v1.1.2 — 3-column floating mobile Library, smart Android back navigation, and Pure Dark (OLED Black) mode."
+    "installerSha256": "ff6f5a1551596a38272365660931ce88bb9b787274fe84aadafc759085f0a84f",
+    "releaseNotes": "Lumen v1.1.3 — Floating beat-reactive player sidebars, Pure Dark default, in-app login fix, redesigned Library & Now Playing widgets, and Smart Data Saver."
   },
-  "releaseNotes": "Lumen v1.1.2 — 3-column floating mobile Library, smart Android back navigation, and Pure Dark (OLED Black) mode.",
-  "publishedAt": "2026-11-25T17:38:46.650Z"
+  "releaseNotes": "Lumen v1.1.3 — Floating beat-reactive player sidebars, Pure Dark default, in-app login fix, redesigned Library & Now Playing widgets, and Smart Data Saver.",
+  "publishedAt": "2026-11-29T12:35:44.510Z"
 }

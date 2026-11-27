@@ -14,7 +14,7 @@ import {
   savePersistedAudioSettings,
   type AudioQualityProfile
 } from './audioSettingsStorage';
-import { getVerifiedCanonicalCover } from '../utils/artwork';
+import { getVerifiedCanonicalCover, fetchItunesCover, isSuspectArtworkUrl } from '../utils/artwork';
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -63,7 +63,9 @@ export class AudioEngine {
   private static isNormalized = AudioEngine.initialPersisted.isNormalized;
   private static isHiFiMode = AudioEngine.initialPersisted.isHiFiMode;
   private static isStudioClarity = AudioEngine.initialPersisted.isStudioClarity;
+  private static isDataSaver = AudioEngine.initialPersisted.isDataSaver;
   private static audioQuality: AudioQualityProfile = AudioEngine.initialPersisted.audioQuality;
+  private static nativeSpectrum = { bass: 0, mid: 0, treble: 0, left: 0, right: 0, updatedAt: 0 };
   private static currentEqPreset: EQPresetName = AudioEngine.initialPersisted.eqPreset;
   private static currentEqGains: number[] = [...AudioEngine.initialPersisted.eqGains];
   private static userVolume = 1.0;
@@ -144,6 +146,17 @@ export class AudioEngine {
       });
       LumenAudio.addListener('onPrevTrack', () => {
         AudioEngine.prev();
+      });
+      LumenAudio.addListener('onAudioSpectrum', (data: any) => {
+        if (!data) return;
+        AudioEngine.nativeSpectrum = {
+          bass: Number(data.bass) || 0,
+          mid: Number(data.mid) || 0,
+          treble: Number(data.treble) || 0,
+          left: Number(data.left) || 0,
+          right: Number(data.right) || 0,
+          updatedAt: Date.now()
+        };
       });
       let nativeSyncDebounce: any = null;
       LumenAudio.addListener('onTrackTransition', (data: any) => {
@@ -835,8 +848,20 @@ export class AudioEngine {
     const canonicalCover = getVerifiedCanonicalCover(track.title, track.artist, track.album, 600);
     if (canonicalCover) {
       track.artworkUrl = canonicalCover;
+    } else if (track.artworkUrl) {
+      track.artworkUrl = resolveApiUrl(track.artworkUrl);
     }
     this.setupMediaSession(track);
+    if ((!track.artworkUrl || isSuspectArtworkUrl(track.artworkUrl)) && track.title && track.title !== 'Unknown Title') {
+      const expectedTrackId = track.id;
+      fetchItunesCover(track.title, track.artist, track.album)
+        .then((healed) => {
+          if (healed && this.currentTrack && this.currentTrack.id === expectedTrackId && this.currentTrack.artworkUrl !== healed) {
+            this.updateCurrentTrackArtwork(healed);
+          }
+        })
+        .catch(() => {});
+    }
     if (isNativeAndroid()) {
       // Pause & mute secondary WebView HTML5 audio so native ExoPlayer is the single source of truth
       try {
@@ -899,7 +924,7 @@ export class AudioEngine {
           title: t.title || 'Unknown Title',
           artist: t.artist || 'Unknown Artist',
           album: t.album || 'Lumen Hi-Fi',
-          artworkUrl: t.artworkUrl || ''
+          artworkUrl: t.artworkUrl ? resolveApiUrl(t.artworkUrl) : ''
         });
       }
 
@@ -971,8 +996,20 @@ export class AudioEngine {
     const canonicalCover = getVerifiedCanonicalCover(track.title, track.artist, track.album, 600);
     if (canonicalCover) {
       track.artworkUrl = canonicalCover;
+    } else if (track.artworkUrl) {
+      track.artworkUrl = resolveApiUrl(track.artworkUrl);
     }
     this.setupMediaSession(track);
+    if ((!track.artworkUrl || isSuspectArtworkUrl(track.artworkUrl)) && track.title && track.title !== 'Unknown Title') {
+      const expectedTrackId = track.id;
+      fetchItunesCover(track.title, track.artist, track.album)
+        .then((healed) => {
+          if (healed && this.currentTrack && this.currentTrack.id === expectedTrackId && this.currentTrack.artworkUrl !== healed) {
+            this.updateCurrentTrackArtwork(healed);
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   static updateCurrentTrackArtwork(url: string): void {
@@ -1385,6 +1422,9 @@ export class AudioEngine {
 
   private static checkPrebuffer(): void {
     if (!this.audio.duration) return;
+    if (this.isDataSaver) {
+      return;
+    }
     const timeLeft = this.audio.duration - this.audio.currentTime;
     if (timeLeft > 12) return;
 
@@ -1481,7 +1521,7 @@ export class AudioEngine {
           title: t.title || 'Unknown Title',
           artist: t.artist || 'Unknown Artist',
           album: t.album || 'Lumen Hi-Fi',
-          artworkUrl: t.artworkUrl || ''
+          artworkUrl: t.artworkUrl ? resolveApiUrl(t.artworkUrl) : ''
         });
       }
 
@@ -1954,8 +1994,20 @@ export class AudioEngine {
         const canonicalCover = getVerifiedCanonicalCover(track.title, track.artist, track.album, 600);
     if (canonicalCover) {
       track.artworkUrl = canonicalCover;
+    } else if (track.artworkUrl) {
+      track.artworkUrl = resolveApiUrl(track.artworkUrl);
     }
     this.setupMediaSession(track);
+    if ((!track.artworkUrl || isSuspectArtworkUrl(track.artworkUrl)) && track.title && track.title !== 'Unknown Title') {
+      const expectedTrackId = track.id;
+      fetchItunesCover(track.title, track.artist, track.album)
+        .then((healed) => {
+          if (healed && this.currentTrack && this.currentTrack.id === expectedTrackId && this.currentTrack.artworkUrl !== healed) {
+            this.updateCurrentTrackArtwork(healed);
+          }
+        })
+        .catch(() => {});
+    }
         if (this.onTrackChangeCallback) {
           this.onTrackChangeCallback(track);
         }
@@ -2055,6 +2107,15 @@ export class AudioEngine {
   static setHiFiMode(enabled: boolean): void {
     this.isHiFiMode = enabled;
     savePersistedAudioSettings({ isHiFiMode: enabled });
+  }
+
+  static setDataSaver(enabled: boolean): void {
+    this.isDataSaver = Boolean(enabled);
+    savePersistedAudioSettings({ isDataSaver: Boolean(enabled) });
+  }
+
+  static getDataSaver(): boolean {
+    return this.isDataSaver;
   }
 
   static getHiFiMode(): boolean {
@@ -2245,7 +2306,22 @@ export class AudioEngine {
       if (sum > 0) return;
     }
 
-    // High-fidelity rhythm synthesizer for mobile & direct hardware audio playback
+    // Real-time ExoPlayer PCM spectrum when playing on native Android
+    if (this.nativeIsPlaying && Date.now() - this.nativeSpectrum.updatedAt < 450) {
+      const { bass, mid, treble, left, right } = this.nativeSpectrum;
+      for (let i = 0; i < array.length; i++) {
+        if (i < 3) {
+          array[i] = Math.min(255, Math.max(0, Math.round(i === 0 ? bass : left)));
+        } else if (i < 8) {
+          array[i] = Math.min(255, Math.max(0, Math.round(i < 6 ? mid : right)));
+        } else {
+          array[i] = Math.min(255, Math.max(0, Math.round(treble)));
+        }
+      }
+      return;
+    }
+
+    // Smooth fallback rhythm pulse only if WebAudio/native PCM telemetry is temporarily idle
     const isPlayingAny = (this.audio && !this.audio.paused && this.audio.currentTime > 0) || this.nativeIsPlaying;
     if (isPlayingAny) {
       const t = (this.audio && this.audio.currentTime > 0)

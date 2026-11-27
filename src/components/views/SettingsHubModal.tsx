@@ -167,6 +167,7 @@ export const SettingsHubModal: React.FC<Props> = ({
   const [isAutomix, setIsAutomix] = useState<boolean>(() => AudioEngine.getAutomix());
   const [isNormalized, setIsNormalized] = useState<boolean>(() => AudioEngine.getNormalisation());
   const [isStudioClarity, setIsStudioClarity] = useState<boolean>(() => AudioEngine.getStudioClarity());
+  const [isDataSaver, setIsDataSaver] = useState<boolean>(() => AudioEngine.getDataSaver());
   const [isPureDark, setPureDark] = usePureDarkMode();
   const [isAutoplayEnabled, setIsAutoplayEnabled] = useState<boolean>(() => AudioEngine.isAutoplayEnabled());
   const [sleepTimerOption, setSleepTimerOption] = useState<number | 'end_of_track' | 'off'>(() => {
@@ -790,6 +791,40 @@ export const SettingsHubModal: React.FC<Props> = ({
                     <div
                       className={`w-4 h-4 rounded-full bg-black shadow-md transition-transform ${
                         isPureDark ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* 0.01 Smart Data Saver */}
+                <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Radio className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h5 className="text-xs font-bold text-white">Smart Data Saver</h5>
+                        <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 text-[9px] font-mono font-bold">LOW DATA</span>
+                      </div>
+                      <p className="text-[11px] text-white/55 mt-0.5">
+                        Use crisp 160kbps AAC audio and disable background next-song pre-downloading to cut mobile data usage ~50%
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      WatchSoundService.playTick(1.1);
+                      const next = !isDataSaver;
+                      setIsDataSaver(next);
+                      AudioEngine.setDataSaver(next);
+                    }}
+                    className={`w-11 h-6 rounded-full transition-colors relative flex items-center px-1 shrink-0 cursor-pointer ${
+                      isDataSaver ? 'bg-emerald-400' : 'bg-white/15'
+                    }`}
+                  >
+                    <div
+                      className={`w-4 h-4 rounded-full bg-black shadow-md transition-transform ${
+                        isDataSaver ? 'translate-x-5' : 'translate-x-0'
                       }`}
                     />
                   </button>

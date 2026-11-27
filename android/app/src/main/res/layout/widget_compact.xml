@@ -44,8 +44,8 @@
             android:id="@+id/widget_compact_artwork"
             android:layout_width="52dp"
             android:layout_height="52dp"
-            android:background="#101726"
-            android:scaleType="centerCrop"
+            android:background="@drawable/widget_cover_bg"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_disc" />
 
         <!-- Title & Artist -->

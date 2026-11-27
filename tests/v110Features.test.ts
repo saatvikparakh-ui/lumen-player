@@ -138,7 +138,7 @@ test('Android OTA returns up_to_date when installed APK matches manifest webBund
   assert.equal(decision.kind, 'up_to_date');
 });
 
-test('Pure Dark Mode persists cleanly across restarts', () => {
+test('Pure Dark Mode defaults to true when unset and persists toggles across restarts', () => {
   const mem = new Map<string, string>();
   const store = {
     getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
@@ -146,9 +146,23 @@ test('Pure Dark Mode persists cleanly across restarts', () => {
       mem.set(k, v);
     }
   };
-  assert.equal(getPureDarkMode(store), false);
-  setPureDarkMode(true, store);
   assert.equal(getPureDarkMode(store), true);
   setPureDarkMode(false, store);
   assert.equal(getPureDarkMode(store), false);
+  setPureDarkMode(true, store);
+  assert.equal(getPureDarkMode(store), true);
+});
+
+test('Audio settings storage persists isDataSaver cleanly', () => {
+  const mem = new Map<string, string>();
+  const store = {
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    }
+  };
+  assert.equal(DEFAULT_AUDIO_SETTINGS.isDataSaver, false);
+  assert.equal(loadPersistedAudioSettings(store).isDataSaver, false);
+  savePersistedAudioSettings({ isDataSaver: true }, store);
+  assert.equal(loadPersistedAudioSettings(store).isDataSaver, true);
 });

@@ -305,14 +305,27 @@ public class LumenAudioPlugin extends Plugin {
 
     @PluginMethod
     public void updateArtwork(PluginCall call) {
-        final String artworkUrl = call.getString("artworkUrl", "");
-        getActivity().runOnUiThread(() -> {
-            LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
-            if (service != null) {
-                service.updateCurrentArtwork(artworkUrl);
-            }
+        final String artworkUrl = LumenWidgetImageLoader.normalizeArtworkUrl(call.getString("artworkUrl", ""));
+        LumenPlaybackState state = LumenPlaybackState.get();
+        state.artworkUrl = artworkUrl;
+        state.save(getContext());
+
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> {
+                LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
+                if (service != null) {
+                    service.updateCurrentArtwork(artworkUrl);
+                } else {
+                    CompactWidgetProvider.updateAllWidgets(getContext().getApplicationContext());
+                    NowPlayingWidgetProvider.updateAllWidgets(getContext().getApplicationContext());
+                }
+                call.resolve();
+            });
+        } else {
+            CompactWidgetProvider.updateAllWidgets(getContext().getApplicationContext());
+            NowPlayingWidgetProvider.updateAllWidgets(getContext().getApplicationContext());
             call.resolve();
-        });
+        }
     }
 
     @PluginMethod
@@ -452,6 +465,16 @@ public class LumenAudioPlugin extends Plugin {
 
     public void notifyPrevTrack() {
         notifyListeners("onPrevTrack", new JSObject());
+    }
+
+    public void notifyAudioSpectrum(int bass, int mid, int treble, int left, int right) {
+        JSObject data = new JSObject();
+        data.put("bass", bass);
+        data.put("mid", mid);
+        data.put("treble", treble);
+        data.put("left", left);
+        data.put("right", right);
+        notifyListeners("onAudioSpectrum", data);
     }
 
     @Override

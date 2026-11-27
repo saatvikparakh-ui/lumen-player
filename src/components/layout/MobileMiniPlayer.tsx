@@ -271,6 +271,13 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             album={currentTrack.album}
             size={150}
             className="w-full h-full object-cover" 
+            onResolved={(healedUrl) => {
+              if (healedUrl && currentTrack.artworkUrl !== healedUrl) {
+                currentTrack.artworkUrl = healedUrl;
+                currentTrack.hasArtwork = true;
+                AudioEngine.updateCurrentTrackArtwork(healedUrl);
+              }
+            }}
           />
           {isPlaying && (
             <div 

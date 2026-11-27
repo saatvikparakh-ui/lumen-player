@@ -50,8 +50,8 @@
             android:id="@+id/widget_np_artwork"
             android:layout_width="68dp"
             android:layout_height="68dp"
-            android:background="#101726"
-            android:scaleType="centerCrop"
+            android:background="@drawable/widget_cover_bg"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_disc" />
 
         <!-- Track & Album Meta -->

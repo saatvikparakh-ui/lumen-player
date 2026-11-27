@@ -2073,24 +2073,35 @@ export const PlaylistView: React.FC<Props> = ({
 
                 {/* Search Tracks & Sort Bar */}
                 <div className="shrink-0 flex items-center gap-2 pb-2">
-                  <div className="flex-1 min-w-0 h-9 rounded-full bg-black/30 border border-white/16 px-3 flex items-center gap-1.5 focus-within:border-white/35 transition-colors">
-                    <Search className="w-3.5 h-3.5 text-white/55 shrink-0" />
+                  <div className="flex-1 min-w-0 h-9 rounded-full bg-white/[0.07] border border-white/[0.14] pl-3.5 pr-1.5 flex items-center gap-1.5 focus-within:border-white/35 focus-within:bg-white/[0.1] transition-colors">
                     <input
                       type="text"
                       value={playlistSearch}
                       onChange={(e) => setPlaylistSearch(e.target.value)}
                       placeholder="Search tracks..."
-                      className="w-full min-w-0 bg-transparent text-[12px] text-white placeholder-white/50 focus:outline-none"
+                      className="w-full min-w-0 bg-transparent text-[12px] text-white placeholder-white/55 focus:outline-none"
                     />
                     {playlistSearch && (
                       <button
                         type="button"
                         onClick={() => setPlaylistSearch('')}
-                        className="text-white/55 active:text-white shrink-0"
+                        aria-label="Clear track search"
+                        className="text-white/60 active:text-white p-1 shrink-0"
                       >
                         <X className="w-3 h-3" />
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const input = e.currentTarget.parentElement?.querySelector('input');
+                        input?.focus();
+                      }}
+                      aria-label="Search tracks"
+                      className="w-6 h-6 rounded-full bg-white/[0.14] active:scale-95 flex items-center justify-center text-white/90 shrink-0"
+                    >
+                      <Search className="w-3 h-3" />
+                    </button>
                   </div>
 
                   <button
@@ -2099,7 +2110,7 @@ export const PlaylistView: React.FC<Props> = ({
                       WatchSoundService.playTick(1.0);
                       setIsMobileSortSheetOpen(true);
                     }}
-                    className="h-9 px-3 rounded-full bg-black/30 active:scale-95 border border-white/16 flex items-center gap-1 text-[11px] font-semibold text-white/90 shrink-0 transition-transform"
+                    className="h-9 px-3 rounded-full bg-white/[0.06] active:scale-95 border border-white/[0.12] flex items-center gap-1 text-[11px] font-semibold text-white/90 shrink-0 transition-transform"
                   >
                     <ArrowUpDown className="w-3 h-3 text-white/75 shrink-0" />
                     <span className="whitespace-nowrap">{sortLabel}</span>
@@ -2828,38 +2839,48 @@ export const PlaylistView: React.FC<Props> = ({
 
                 {/* Main Liquid Glass Library Canvas */}
                 <div
-                  className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-black/35 border border-white/20 backdrop-blur-3xl p-5 shadow-2xl"
+                  className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-white/[0.06] via-white/[0.02] to-black/35 border border-white/[0.08] backdrop-blur-3xl p-5 shadow-2xl"
                   style={{
                     boxShadow:
-                      '0 30px 70px rgba(0, 0, 0, 0.72), inset 0 1px 1.5px rgba(255, 255, 255, 0.25), inset 0 -1px 1px rgba(0, 0, 0, 0.45)'
+                      '0 30px 70px rgba(0, 0, 0, 0.72), inset 0 1px 1.5px rgba(255, 255, 255, 0.16), inset 0 -1px 1px rgba(0, 0, 0, 0.45)'
                   }}
                 >
                   {desktopLibraryTab === 'playlists' && (
                     <>
                       {/* Search + Grid/List Toggle + Sort Bar */}
                       <div className="flex items-center justify-between gap-3 mb-4 shrink-0">
-                        <div className="relative flex-1 max-w-md">
-                          <Search className="w-4 h-4 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <div className="flex-1 max-w-md h-10 rounded-full bg-white/[0.05] border border-white/[0.12] focus-within:border-white/30 focus-within:bg-white/[0.08] pl-4 pr-1.5 flex items-center gap-2 transition-colors">
                           <input
                             type="text"
                             value={librarySearch}
                             onChange={(e) => setLibrarySearch(e.target.value)}
                             placeholder="Search playlists..."
-                            className="w-full h-10 pl-10 pr-8 rounded-full bg-black/30 border border-white/15 text-xs text-white placeholder-white/45 focus:outline-none focus:border-white/35 transition-colors"
+                            className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-white/50 focus:outline-none"
                           />
                           {librarySearch && (
                             <button
                               type="button"
                               onClick={() => setLibrarySearch('')}
-                              className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white cursor-pointer"
+                              className="text-white/55 hover:text-white p-1 cursor-pointer"
+                              aria-label="Clear search"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.currentTarget.parentElement?.querySelector('input')?.focus();
+                            }}
+                            aria-label="Search playlists"
+                            className="w-7 h-7 rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white/85 shrink-0 cursor-pointer transition-colors"
+                          >
+                            <Search className="w-3.5 h-3.5" />
+                          </button>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <div className="flex items-center p-1 rounded-full bg-black/30 border border-white/15">
+                          <div className="flex items-center p-1 rounded-full bg-white/[0.04] border border-white/[0.09]">
                             <button
                               type="button"
                               onClick={() => setDesktopViewLayout('grid')}
@@ -2944,8 +2965,8 @@ export const PlaylistView: React.FC<Props> = ({
                                     }}
                                     className={`group relative flex items-center gap-4 p-3.5 rounded-[22px] border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 ${
                                       isSelected
-                                        ? 'bg-white/[0.11] border-white/30'
-                                        : 'bg-white/[0.045] hover:bg-white/[0.085] border-white/12'
+                                        ? 'bg-white/[0.1] border-white/[0.18]'
+                                        : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.07]'
                                     }`}
                                     style={
                                       isSelected
@@ -3151,15 +3172,34 @@ export const PlaylistView: React.FC<Props> = ({
                   {desktopLibraryTab === 'liked' && (
                     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                       <div className="flex items-center justify-between gap-3 mb-4 shrink-0 flex-wrap">
-                        <div className="relative flex-1 min-w-[200px] max-w-md">
-                          <Search className="w-4 h-4 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <div className="flex-1 min-w-[200px] max-w-md h-10 rounded-full bg-white/[0.05] border border-white/[0.12] focus-within:border-white/30 focus-within:bg-white/[0.08] pl-4 pr-1.5 flex items-center gap-2 transition-colors">
                           <input
                             type="text"
                             value={desktopLikedSearch}
                             onChange={(e) => setDesktopLikedSearch(e.target.value)}
                             placeholder="Search liked songs..."
-                            className="w-full h-10 pl-10 pr-8 rounded-full bg-black/30 border border-white/15 text-xs text-white placeholder-white/45 focus:outline-none focus:border-white/35"
+                            className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-white/50 focus:outline-none"
                           />
+                          {desktopLikedSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setDesktopLikedSearch('')}
+                              className="text-white/55 hover:text-white p-1 cursor-pointer"
+                              aria-label="Clear liked songs search"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.currentTarget.parentElement?.querySelector('input')?.focus();
+                            }}
+                            aria-label="Search liked songs"
+                            className="w-7 h-7 rounded-full bg-white/[0.1] hover:bg-white/[0.18] flex items-center justify-center text-white/85 shrink-0 cursor-pointer transition-colors"
+                          >
+                            <Search className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -3438,16 +3478,16 @@ export const PlaylistView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* Playlist Detail Hero Liquid Glass Card (Reference Image 4) */}
+                {/* Playlist Detail Hero Liquid Glass Card (Subtle Border in Dark & Normal Modes) */}
                 <div
-                  className="rounded-3xl bg-gradient-to-br from-white/[0.1] via-white/[0.04] to-black/35 border border-white/22 backdrop-blur-3xl p-5 flex items-center gap-6 shrink-0 relative z-30"
+                  className="rounded-3xl bg-gradient-to-br from-white/[0.07] via-white/[0.025] to-black/35 border border-white/[0.08] backdrop-blur-3xl p-5 flex items-center gap-6 shrink-0 relative z-30"
                   style={{
-                    boxShadow: `0 24px 55px rgba(0, 0, 0, 0.55), inset 0 1px 1.5px rgba(255, 255, 255, 0.3), 0 0 36px -14px ${withAlpha(playAllColor, 0.45)}`
+                    boxShadow: `0 24px 55px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.14), 0 0 36px -14px ${withAlpha(playAllColor, 0.35)}`
                   }}
                 >
                   {/* Square Editable Cover */}
                   <div
-                    className="relative w-32 h-32 rounded-2xl overflow-hidden flex-shrink-0 group cursor-pointer border border-white/20 shadow-2xl transition-transform hover:scale-[1.03]"
+                    className="relative w-32 h-32 rounded-2xl overflow-hidden flex-shrink-0 group cursor-pointer border border-white/[0.1] shadow-2xl transition-transform hover:scale-[1.03]"
                     onClick={() => {
                       if (!isActiveLikedSongs) fileInputRef.current?.click();
                     }}
@@ -3536,7 +3576,7 @@ export const PlaylistView: React.FC<Props> = ({
                         type="button"
                         onClick={handleShufflePlay}
                         disabled={activePlaylist.tracks.length === 0}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/18 text-white font-semibold text-xs transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.09] text-white font-semibold text-xs transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
                       >
                         <Shuffle className="w-3.5 h-3.5 text-lumen-cyan" />
                         <span>Shuffle</span>
@@ -3546,7 +3586,7 @@ export const PlaylistView: React.FC<Props> = ({
                         type="button"
                         onClick={handlePlayNextPlaylist}
                         disabled={activePlaylist.tracks.length === 0}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/18 text-white font-semibold text-xs transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.09] text-white font-semibold text-xs transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
                       >
                         <ListStart className="w-3.5 h-3.5 text-lumen-cyan" />
                         <span>Play Next</span>
@@ -3558,7 +3598,7 @@ export const PlaylistView: React.FC<Props> = ({
                           type="button"
                           onClick={() => setShowQueueMenu(prev => !prev)}
                           disabled={activePlaylist.tracks.length === 0}
-                          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/18 text-white font-semibold text-xs transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
+                          className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.09] text-white font-semibold text-xs transition-all active:scale-95 disabled:opacity-40 cursor-pointer"
                         >
                           <ListPlus className="w-3.5 h-3.5 text-lumen-cyan" />
                           <span>Add to Queue</span>
@@ -3705,34 +3745,45 @@ export const PlaylistView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* Search Tracks & Sort Controls */}
+                {/* Search Tracks & Sort Controls (High-contrast Search Button + Subtle Glass Border) */}
                 <div className="flex items-center justify-between gap-3 shrink-0">
-                  <div className="relative flex-1 max-w-sm">
-                    <Search className="w-4 h-4 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <div className="flex-1 max-w-sm h-10 rounded-full bg-white/[0.06] border border-white/[0.14] focus-within:border-white/35 focus-within:bg-white/[0.09] pl-4 pr-1.5 flex items-center gap-2 backdrop-blur-xl transition-colors">
                     <input
                       type="text"
                       value={playlistSearch}
                       onChange={(e) => setPlaylistSearch(e.target.value)}
                       placeholder="Search tracks..."
-                      className="w-full h-10 pl-10 pr-8 rounded-full bg-black/30 border border-white/15 text-xs text-white placeholder-white/45 focus:outline-none focus:border-white/35 backdrop-blur-xl"
+                      className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder-white/55 focus:outline-none"
                     />
                     {playlistSearch && (
                       <button
                         type="button"
                         onClick={() => setPlaylistSearch('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white cursor-pointer"
+                        aria-label="Clear track search"
+                        className="text-white/60 hover:text-white p-1 cursor-pointer shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.currentTarget.parentElement?.querySelector('input')?.focus();
+                      }}
+                      aria-label="Search tracks"
+                      title="Search tracks"
+                      className="w-7 h-7 rounded-full bg-white/[0.13] hover:bg-white/[0.22] flex items-center justify-center text-white/90 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
                   <div className="relative flex items-center">
-                    <ArrowUpDown className="w-3.5 h-3.5 text-white/55 absolute left-3 pointer-events-none" />
+                    <ArrowUpDown className="w-3.5 h-3.5 text-white/65 absolute left-3 pointer-events-none z-10" />
                     <select
                       value={sortMode}
                       onChange={(e) => setSortMode(e.target.value as any)}
-                      className="h-10 pl-8 pr-4 rounded-full bg-black/30 border border-white/15 text-xs font-semibold text-white/90 focus:outline-none focus:border-white/35 cursor-pointer backdrop-blur-xl"
+                      className="h-10 pl-8 pr-4 rounded-full bg-white/[0.05] border border-white/[0.11] text-xs font-semibold text-white/90 focus:outline-none focus:border-white/30 cursor-pointer backdrop-blur-xl"
                     >
                       <option value="custom" className="bg-[#0e121c] text-white">Custom Order</option>
                       <option value="title" className="bg-[#0e121c] text-white">Title (A–Z)</option>
@@ -3744,9 +3795,9 @@ export const PlaylistView: React.FC<Props> = ({
 
                 {/* Tracklist Liquid Glass Card */}
                 <div
-                  className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-white/[0.07] via-white/[0.025] to-black/35 border border-white/18 backdrop-blur-3xl p-3 shadow-2xl"
+                  className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-white/[0.05] via-white/[0.02] to-black/35 border border-white/[0.08] backdrop-blur-3xl p-3 shadow-2xl"
                   style={{
-                    boxShadow: '0 24px 55px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.2)'
+                    boxShadow: '0 24px 55px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.12)'
                   }}
                 >
                   <div className="flex-1 overflow-y-auto pr-1 no-scrollbar">

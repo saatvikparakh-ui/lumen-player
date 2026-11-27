@@ -118,10 +118,14 @@ public class NowPlayingWidgetProvider extends AppWidgetProvider {
     }
 
     public static void updateAllWidgets(Context context) {
+        if (context == null) return;
         AppWidgetManager man = AppWidgetManager.getInstance(context);
         int[] ids = man.getAppWidgetIds(new ComponentName(context, NowPlayingWidgetProvider.class));
         if (ids != null && ids.length > 0) {
             LumenPlaybackState state = LumenPlaybackState.get();
+            if ((state.trackId == null || state.trackId.isEmpty()) && (state.artworkUrl == null || state.artworkUrl.isEmpty())) {
+                state.load(context);
+            }
             for (int id : ids) {
                 updateAppWidget(context, man, id, state);
             }

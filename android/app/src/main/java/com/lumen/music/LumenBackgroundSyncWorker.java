@@ -56,9 +56,9 @@ public class LumenBackgroundSyncWorker extends Worker {
     private static final String CHANNEL_SOCIAL = "lumen_social_channel";
 
     private static final String[] MANIFEST_URLS = new String[] {
-        "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/ota-manifest.json",
         "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-manifest.json",
-        "https://lumen-player.onrender.com/api/ota/manifest"
+        "https://lumen-player.onrender.com/api/ota/manifest",
+        "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/ota-manifest.json"
     };
 
     public LumenBackgroundSyncWorker(@NonNull Context context, @NonNull WorkerParameters params) {
@@ -151,7 +151,8 @@ public class LumenBackgroundSyncWorker extends Worker {
                 bgPrefs.getString(KEY_APP_VERSION, LumenOtaPlugin.getCurrentNativeVersionName(ctx))
             );
             String latestWeb = manifest.optString("webBundleVersion", "");
-            JSONObject androidObj = manifest.optJSONObject("android");
+            JSONObject androidObj = manifest.optJSONObject("androidNative");
+            if (androidObj == null) androidObj = manifest.optJSONObject("android");
             long latestNativeCode = androidObj != null ? androidObj.optLong("versionCode", 0L) : 0L;
             String latestVersionName = androidObj != null
                 ? androidObj.optString("versionName", latestWeb)

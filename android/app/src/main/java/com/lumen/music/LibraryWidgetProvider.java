@@ -256,15 +256,15 @@ public class LibraryWidgetProvider extends AppWidgetProvider {
             for (Bitmap b : tiles) b.recycle();
         }
 
-        // 3. 3D top-left specular glass sheen & bottom depth shading
+        // 3. Subtle 3D top-left glass sheen & bottom depth shading
         Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         glossPaint.setShader(new LinearGradient(
             cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
             new int[] {
-                Color.argb(85, 255, 255, 255),
-                Color.argb(14, 255, 255, 255),
+                Color.argb(55, 255, 255, 255),
+                Color.argb(10, 255, 255, 255),
                 Color.argb(0, 0, 0, 0),
-                Color.argb(95, 0, 0, 0)
+                Color.argb(75, 0, 0, 0)
             },
             new float[] { 0f, 0.36f, 0.65f, 1f },
             Shader.TileMode.CLAMP
@@ -272,11 +272,11 @@ public class LibraryWidgetProvider extends AppWidgetProvider {
         canvas.drawRect(cardRect, glossPaint);
         canvas.restore();
 
-        // 4. Crisp 3D specular rim border
+        // 4. Ultra-subtle hairline specular rim
         Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         rimPaint.setStyle(Paint.Style.STROKE);
-        rimPaint.setStrokeWidth(2.2f);
-        rimPaint.setColor(Color.argb(95, 255, 255, 255));
+        rimPaint.setStrokeWidth(1.5f);
+        rimPaint.setColor(Color.argb(40, 255, 255, 255));
         canvas.drawRoundRect(cardRect, radius, radius, rimPaint);
 
         return output;
@@ -310,23 +310,7 @@ public class LibraryWidgetProvider extends AppWidgetProvider {
                 return null;
             }
             if (!src.startsWith("http://") && !src.startsWith("https://")) return null;
-            HttpURLConnection conn = (HttpURLConnection) new URL(src).openConnection();
-            conn.setConnectTimeout(6000);
-            conn.setReadTimeout(6000);
-            conn.setInstanceFollowRedirects(true);
-            conn.connect();
-            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
-                try (InputStream in = conn.getInputStream()) {
-                    Bitmap raw = BitmapFactory.decodeStream(in);
-                    if (raw != null && (raw.getWidth() > reqSize * 2 || raw.getHeight() > reqSize * 2)) {
-                        Bitmap scaled = Bitmap.createScaledBitmap(raw, reqSize, reqSize, true);
-                        raw.recycle();
-                        return scaled;
-                    }
-                    return raw;
-                }
-            }
-            conn.disconnect();
+            return LumenWidgetImageLoader.downloadBitmapWithRedirects(src, 6000);
         } catch (Exception ignored) {}
         return null;
     }

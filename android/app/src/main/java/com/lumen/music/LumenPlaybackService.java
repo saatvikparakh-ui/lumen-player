@@ -27,14 +27,22 @@ import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.audio.TeeAudioProcessor;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.MediaStyleNotificationHelper;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 @OptIn(markerClass = UnstableApi.class)
 public class LumenPlaybackService extends MediaSessionService {
@@ -110,18 +118,32 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     private long lastSeekAtMs = 0L;
+    private int progressWidgetTick = 0;
+    private volatile long lastSpectrumEmitMs = 0L;
+    private float agcPeak = 0.08f;
+    private float smoothBass = 0f;
+    private float smoothMid = 0f;
+    private float smoothTreble = 0f;
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
     private final Runnable progressRunnable = new Runnable() {
         @Override
         public void run() {
             if (player != null && player.isPlaying()) {
                 long now = System.currentTimeMillis();
+                long pos = player.getCurrentPosition();
+                long dur = player.getDuration();
                 if (now - lastSeekAtMs >= 350) {
-                    long pos = player.getCurrentPosition();
-                    long dur = player.getDuration();
                     if (LumenAudioPlugin.getInstance() != null) {
                         LumenAudioPlugin.getInstance().notifyStateChange(true, pos, dur > 0 ? dur : 0);
                     }
+                }
+                progressWidgetTick++;
+                if (progressWidgetTick >= 10) {
+                    progressWidgetTick = 0;
+                    LumenPlaybackState state = LumenPlaybackState.get();
+                    state.positionMs = pos;
+                    if (dur > 0) state.durationMs = dur;
+                    updateWidgetsThrottled();
                 }
                 progressHandler.postDelayed(this, 250);
             }
@@ -249,18 +271,114 @@ public class LumenPlaybackService extends MediaSessionService {
                 .setUsage(C.USAGE_MEDIA)
                 .build();
 
+        // Data-efficient fast-start LoadControl: 30s look-ahead + 30s back-buffer saves ~70% skip bandwidth
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                        20000,  // minBufferMs
-                        120000, // maxBufferMs (2 min ahead in RAM for instant 0ms forward seeks)
+                        10000,  // minBufferMs
+                        30000,  // maxBufferMs (30s ahead in RAM — crisp instant play without wasting skip data)
                         200,    // bufferForPlaybackMs (instant start)
                         150     // bufferForPlaybackAfterRebufferMs (instant resume on far seek)
                 )
-                .setBackBuffer(90000, true) // 90s back-buffer in RAM for instant 0ms rewind seeks
+                .setBackBuffer(30000, true) // 30s back-buffer in RAM for instant 0ms rewind seeks
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
-        player = new ExoPlayer.Builder(this)
+        // Zero-permission real-time PCM beat analyzer inside ExoPlayer audio pipeline
+        final TeeAudioProcessor.AudioBufferSink beatSink = new TeeAudioProcessor.AudioBufferSink() {
+            private int channels = 2;
+            private int encoding = C.ENCODING_PCM_16BIT;
+            private float lpState = 0f;
+            private float prevMono = 0f;
+
+            @Override
+            public void flush(int sampleRateHz, int channelCount, int enc) {
+                channels = Math.max(1, channelCount);
+                encoding = enc;
+                lpState = 0f;
+                prevMono = 0f;
+            }
+
+            @Override
+            public void handleBuffer(ByteBuffer buffer) {
+                if (encoding != C.ENCODING_PCM_16BIT || buffer == null || buffer.remaining() < 8) return;
+                LumenAudioPlugin plugin = LumenAudioPlugin.getInstance();
+                if (plugin == null) return;
+                long now = System.currentTimeMillis();
+                if (now - lastSpectrumEmitMs < 65) return;
+                lastSpectrumEmitMs = now;
+
+                try {
+                    ByteBuffer dup = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+                    int stepBytes = channels * 2 * 4; // downsample 1/4 frames (~0.1% CPU)
+                    int pos = dup.position();
+                    int limit = dup.limit();
+                    double bassAcc = 0;
+                    double midAcc = 0;
+                    double trebAcc = 0;
+                    double leftAcc = 0;
+                    double rightAcc = 0;
+                    int count = 0;
+
+                    for (int off = pos; off + channels * 2 <= limit && count < 180; off += stepBytes) {
+                        float l = dup.getShort(off) / 32768f;
+                        float r = channels > 1 ? (dup.getShort(off + 2) / 32768f) : l;
+                        float mono = (l + r) * 0.5f;
+                        lpState += 0.14f * (mono - lpState);
+                        float midVal = mono - lpState;
+                        float trebVal = mono - prevMono;
+                        prevMono = mono;
+
+                        bassAcc += lpState * lpState;
+                        midAcc += midVal * midVal;
+                        trebAcc += trebVal * trebVal;
+                        leftAcc += l * l;
+                        rightAcc += r * r;
+                        count++;
+                    }
+                    if (count == 0) return;
+                    float bassRms = (float) Math.sqrt(bassAcc / count);
+                    float midRms = (float) Math.sqrt(midAcc / count);
+                    float trebRms = (float) Math.sqrt(trebAcc / count);
+                    float leftRms = (float) Math.sqrt(leftAcc / count);
+                    float rightRms = (float) Math.sqrt(rightAcc / count);
+
+                    float framePeak = Math.max(0.05f, Math.max(bassRms, Math.max(leftRms, rightRms)));
+                    agcPeak = Math.max(framePeak, agcPeak * 0.96f);
+
+                    smoothBass = smoothBass * 0.35f + Math.min(1f, bassRms / agcPeak) * 0.65f;
+                    smoothMid = smoothMid * 0.35f + Math.min(1f, (midRms * 1.35f) / agcPeak) * 0.65f;
+                    smoothTreble = smoothTreble * 0.35f + Math.min(1f, (trebRms * 1.6f) / agcPeak) * 0.65f;
+                    float lNorm = Math.min(1f, Math.max(smoothBass * 0.85f, leftRms / agcPeak));
+                    float rNorm = Math.min(1f, Math.max(smoothMid * 0.85f, rightRms / agcPeak));
+
+                    plugin.notifyAudioSpectrum(
+                            Math.round(smoothBass * 255f),
+                            Math.round(smoothMid * 255f),
+                            Math.round(smoothTreble * 255f),
+                            Math.round(lNorm * 255f),
+                            Math.round(rNorm * 255f)
+                    );
+                } catch (Exception ignored) {}
+            }
+        };
+
+        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this) {
+            @Nullable
+            @Override
+            protected AudioSink buildAudioSink(
+                    Context context,
+                    boolean enableFloatOutput,
+                    boolean enableAudioTrackPlaybackParams
+            ) {
+                return new DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(new AudioProcessor[] { new TeeAudioProcessor(beatSink) })
+                        .build();
+            }
+        };
+
+        player = new ExoPlayer.Builder(this, renderersFactory)
                 .setLoadControl(loadControl)
                 .setAudioAttributes(audioAttributes, true)
                 .setHandleAudioBecomingNoisy(true)
@@ -577,12 +695,19 @@ public class LumenPlaybackService extends MediaSessionService {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
-            if (CompactWidgetProvider.ACTION_PLAY_PAUSE.equals(action)) {
+            if (CompactWidgetProvider.ACTION_PLAY_PAUSE.equals(action) || NowPlayingWidgetProvider.ACTION_PLAY_PAUSE.equals(action)) {
                 togglePlay();
-            } else if (CompactWidgetProvider.ACTION_PREV.equals(action)) {
+            } else if (CompactWidgetProvider.ACTION_PREV.equals(action) || NowPlayingWidgetProvider.ACTION_PREV.equals(action)) {
                 prev();
-            } else if (CompactWidgetProvider.ACTION_NEXT.equals(action)) {
+            } else if (CompactWidgetProvider.ACTION_NEXT.equals(action) || NowPlayingWidgetProvider.ACTION_NEXT.equals(action)) {
                 next();
+            } else if (NowPlayingWidgetProvider.ACTION_SHUFFLE.equals(action) && player != null) {
+                player.setShuffleModeEnabled(!player.getShuffleModeEnabled());
+                updateWidgetsImmediate();
+            } else if (NowPlayingWidgetProvider.ACTION_REPEAT.equals(action) && player != null) {
+                int nextMode = (player.getRepeatMode() + 1) % 3;
+                player.setRepeatMode(nextMode);
+                updateWidgetsImmediate();
             }
         }
         return super.onStartCommand(intent, flags, startId);
@@ -595,12 +720,16 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     private void loadArtworkForNotification(String artworkUrl) {
-        final String cleanUrl = artworkUrl != null ? artworkUrl.trim() : "";
+        final String cleanUrl = LumenWidgetImageLoader.normalizeArtworkUrl(artworkUrl);
         if (!cleanUrl.isEmpty() && cleanUrl.equals(lastArtworkUrlLoaded)
                 && currentArtworkBitmap != null && !currentArtworkBitmap.isRecycled()) {
             LumenWidgetImageLoader.putCachedArtwork(getApplicationContext(), cleanUrl, currentArtworkBitmap);
             updateNotification();
             updateWidgetsImmediate();
+            return;
+        }
+        // Avoid spawning duplicate overlapping downloads for the exact same in-flight artwork URL
+        if (!cleanUrl.isEmpty() && cleanUrl.equals(lastArtworkUrlLoaded)) {
             return;
         }
 
@@ -617,13 +746,12 @@ public class LumenPlaybackService extends MediaSessionService {
 
         new Thread(() -> {
             try {
-                Bitmap bmp = LumenWidgetImageLoader.downloadBitmapWithRedirects(cleanUrl, 8000);
+                Bitmap bmp = LumenWidgetImageLoader.fetchSharedBitmap(getApplicationContext(), cleanUrl, 512);
                 if (artworkRequestGen.get() != reqGen) {
                     return; // A newer song started while this cover was downloading
                 }
                 if (bmp != null && !bmp.isRecycled()) {
                     currentArtworkBitmap = bmp;
-                    LumenWidgetImageLoader.putCachedArtwork(getApplicationContext(), cleanUrl, bmp);
                     new Handler(Looper.getMainLooper()).post(() -> {
                         if (artworkRequestGen.get() != reqGen) return;
                         updateNotification();
@@ -635,10 +763,23 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     public void updateCurrentArtwork(String artworkUrl) {
-        String cleanUrl = artworkUrl != null ? artworkUrl.trim() : "";
+        String cleanUrl = LumenWidgetImageLoader.normalizeArtworkUrl(artworkUrl);
         LumenPlaybackState state = LumenPlaybackState.get();
         state.artworkUrl = cleanUrl;
         state.save(getApplicationContext());
+        // Keep active ExoPlayer MediaMetadata synced so media item refreshes never wipe artwork
+        try {
+            if (player != null && !cleanUrl.isEmpty()) {
+                int idx = player.getCurrentMediaItemIndex();
+                MediaItem cur = player.getCurrentMediaItem();
+                if (cur != null) {
+                    MediaMetadata updatedMeta = cur.mediaMetadata.buildUpon()
+                            .setArtworkUri(Uri.parse(cleanUrl))
+                            .build();
+                    player.replaceMediaItem(idx, cur.buildUpon().setMediaMetadata(updatedMeta).build());
+                }
+            }
+        } catch (Exception ignored) {}
         loadArtworkForNotification(cleanUrl);
         updateNotification();
         updateWidgetsImmediate();

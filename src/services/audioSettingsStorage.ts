@@ -9,6 +9,7 @@ export interface PersistedAudioSettings {
   isNormalized: boolean;
   isHiFiMode: boolean;
   isStudioClarity: boolean;
+  isDataSaver: boolean;
   audioQuality: AudioQualityProfile;
   eqPreset: EQPresetName;
   eqGains: number[];
@@ -23,6 +24,7 @@ export const DEFAULT_AUDIO_SETTINGS: PersistedAudioSettings = {
   isNormalized: true,
   isHiFiMode: true,
   isStudioClarity: true,
+  isDataSaver: false,
   audioQuality: 'opus',
   eqPreset: 'Flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -60,6 +62,7 @@ export function sanitizeAudioSettings(raw: Partial<PersistedAudioSettings> | nul
     isNormalized: typeof input.isNormalized === 'boolean' ? input.isNormalized : DEFAULT_AUDIO_SETTINGS.isNormalized,
     isHiFiMode: typeof input.isHiFiMode === 'boolean' ? input.isHiFiMode : DEFAULT_AUDIO_SETTINGS.isHiFiMode,
     isStudioClarity: typeof input.isStudioClarity === 'boolean' ? input.isStudioClarity : DEFAULT_AUDIO_SETTINGS.isStudioClarity,
+    isDataSaver: typeof input.isDataSaver === 'boolean' ? input.isDataSaver : DEFAULT_AUDIO_SETTINGS.isDataSaver,
     audioQuality,
     eqPreset,
     eqGains

@@ -111,7 +111,7 @@ function main() {
 
   const releaseNotes =
     process.env.LUMEN_RELEASE_NOTES ||
-    `Lumen v${pkg.version} — 3-column floating mobile Library, smart Android back navigation, and Pure Dark (OLED Black) mode.`;
+    `Lumen v${pkg.version} — Floating beat-reactive player sidebars, Pure Dark default, in-app login fix, redesigned Library & Now Playing widgets, and Smart Data Saver.`;
 
   const manifest = {
     appVersion: pkg.version,

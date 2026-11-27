@@ -1,5 +1,6 @@
 import CryptoJS from 'crypto-js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { loadPersistedAudioSettings } from './audioSettingsStorage';
 
 export interface DirectResolvedStream {
   streamUrl: string;
@@ -12,6 +13,18 @@ export interface DirectResolvedStream {
 
 const SAAVN_DES_KEY = '38346591';
 const BANNED_PATTERNS = /\b(slowed|reverb|nightcore|sped\s*up|speed\s*up|speedup|karaoke|tribute|remix|mashup|lofi|instrumental)\b/i;
+
+function shouldUseDataSaverStream(): boolean {
+  const settings = loadPersistedAudioSettings();
+  if (settings.audioQuality === 'balanced' || settings.isDataSaver) {
+    return true;
+  }
+  try {
+    const conn = (navigator as any)?.connection;
+    if (conn?.saveData === true) return true;
+  } catch (_) {}
+  return false;
+}
 
 function cleanStringForMatch(str: string = ''): string {
   return str
@@ -30,6 +43,15 @@ function cleanStringForMatch(str: string = ''): string {
  */
 export class ClientStreamResolver {
   private static cache = new Map<string, DirectResolvedStream>();
+  private static inFlight = new Map<string, Promise<DirectResolvedStream | null>>();
+
+  private static storeCache(cacheKey: string, val: DirectResolvedStream) {
+    if (this.cache.size >= 120) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey) this.cache.delete(oldestKey);
+    }
+    this.cache.set(cacheKey, val);
+  }
 
   /**
    * Resilient HTTP GET that bypasses browser CORS via native Android layer when running on mobile
@@ -98,11 +120,16 @@ export class ClientStreamResolver {
     const cleanArtist = (artist || '').trim();
     const cleanAlbum = (album || '').replace(/\s*\(.+?\)/gi, '').trim();
 
-    const cacheKey = `${cleanArtist.toLowerCase()} - ${cleanTitle.toLowerCase()}`;
+    const dataSaver = shouldUseDataSaverStream();
+    const cacheKey = `${dataSaver ? '160' : '320'}::${cleanArtist.toLowerCase()} - ${cleanTitle.toLowerCase()}`;
     if (this.cache.has(cacheKey)) {
       return this.cache.get(cacheKey)!;
     }
+    if (this.inFlight.has(cacheKey)) {
+      return this.inFlight.get(cacheKey)!;
+    }
 
+    const promise = (async (): Promise<DirectResolvedStream | null> => {
     try {
       const strippedTitle = cleanTitle.replace(/\s*\((?:original|remastered|audio|deluxe|version).+?\)/gi, '').trim();
       const noDotTitle = strippedTitle.replace(/\./g, '').trim();
@@ -216,13 +243,17 @@ export class ClientStreamResolver {
 
           const rawUrl = decrypted.toString(CryptoJS.enc.Utf8);
           if (rawUrl && rawUrl.startsWith('http')) {
-            // Upgrade to 320kbps CD-Quality stream
-            const hqUrl = rawUrl
-              .replace(/_96\.mp4|_160\.mp4/, '_320.mp4')
-              .replace(/_96\.m4a|_160\.m4a/, '_320.m4a');
+            // In Data Saver / Balanced mode use crisp 160kbps AAC (~50% less data); otherwise full 320kbps studio master
+            const targetUrl = dataSaver
+              ? rawUrl
+                  .replace(/_96\.mp4|_320\.mp4/, '_160.mp4')
+                  .replace(/_96\.m4a|_320\.m4a/, '_160.m4a')
+              : rawUrl
+                  .replace(/_96\.mp4|_160\.mp4/, '_320.mp4')
+                  .replace(/_96\.m4a|_160\.m4a/, '_320.m4a');
 
             const resolved: DirectResolvedStream = {
-              streamUrl: hqUrl,
+              streamUrl: targetUrl,
               duration: match.duration ? parseInt(match.duration, 10) : (expectedDuration || 180),
               title: match.song || title,
               artist: match.primary_artists || artist,
@@ -230,8 +261,8 @@ export class ClientStreamResolver {
               isDirectCdn: true
             };
 
-            console.info(`[ClientStreamResolver] Successfully resolved on-device 320k stream: "${resolved.title}" by ${resolved.artist}`);
-            this.cache.set(cacheKey, resolved);
+            console.info(`[ClientStreamResolver] Resolved direct ${dataSaver ? '160k Data-Saver' : '320k'} stream: "${resolved.title}" by ${resolved.artist}`);
+            this.storeCache(cacheKey, resolved);
             return resolved;
           }
         }
@@ -251,7 +282,7 @@ export class ClientStreamResolver {
             isDirectCdn: true
           };
           console.info(`[ClientStreamResolver] Resolved via cloud JSON: "${resolved.title}" by ${resolved.artist}`);
-          this.cache.set(cacheKey, resolved);
+          this.storeCache(cacheKey, resolved);
           return resolved;
         }
       } catch (_) {}
@@ -260,6 +291,14 @@ export class ClientStreamResolver {
     } catch (err) {
       console.warn('[ClientStreamResolver] Direct on-device resolution error:', err);
       return null;
+    }
+    })();
+
+    this.inFlight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inFlight.delete(cacheKey);
     }
   }
 }

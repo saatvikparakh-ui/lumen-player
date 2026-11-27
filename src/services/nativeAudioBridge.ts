@@ -56,6 +56,10 @@ export interface LumenAudioPluginInterface {
     eventName: 'onTrackTransition',
     listenerFunc: (data: { trackId: string; title: string; artist: string; album: string; artworkUrl: string }) => void
   ): Promise<any>;
+  addListener(
+    eventName: 'onAudioSpectrum',
+    listenerFunc: (data: { bass: number; mid: number; treble: number; left: number; right: number }) => void
+  ): Promise<any>;
 }
 
 export const LumenAudio = registerPlugin<LumenAudioPluginInterface>('LumenAudio');
