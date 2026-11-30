@@ -1,4 +1,5 @@
 import type { EQPresetName } from '../types/music';
+import type { TransitionStyle } from './automix/autoMixTypes';
 
 export type AudioQualityProfile = 'opus' | 'lossless' | 'balanced';
 
@@ -6,6 +7,10 @@ export interface PersistedAudioSettings {
   crossfadeSeconds: number;
   isGapless: boolean;
   isAutomix: boolean;
+  automixStyle: TransitionStyle;
+  automixBeatMatch: boolean;
+  automixTempoAdjust: boolean;
+  automixCrossfadeFallback: boolean;
   isNormalized: boolean;
   isHiFiMode: boolean;
   isStudioClarity: boolean;
@@ -18,9 +23,13 @@ export interface PersistedAudioSettings {
 export const AUDIO_SETTINGS_STORAGE_KEY = 'lumen_audio_settings_v1';
 
 export const DEFAULT_AUDIO_SETTINGS: PersistedAudioSettings = {
-  crossfadeSeconds: 3,
+  crossfadeSeconds: 4,
   isGapless: true,
   isAutomix: true,
+  automixStyle: 'intelligent',
+  automixBeatMatch: true,
+  automixTempoAdjust: true,
+  automixCrossfadeFallback: true,
   isNormalized: true,
   isHiFiMode: true,
   isStudioClarity: true,
@@ -32,6 +41,7 @@ export const DEFAULT_AUDIO_SETTINGS: PersistedAudioSettings = {
 
 const VALID_QUALITIES = new Set<AudioQualityProfile>(['opus', 'lossless', 'balanced']);
 const VALID_PRESETS = new Set<EQPresetName>(['Flat', 'Bass Boost', 'Rock', 'Jazz', 'Electronic', 'Vocal']);
+const VALID_STYLES = new Set<TransitionStyle>(['intelligent', 'smooth', 'energetic']);
 
 export function sanitizeAudioSettings(raw: Partial<PersistedAudioSettings> | null | undefined): PersistedAudioSettings {
   const input = raw && typeof raw === 'object' ? raw : {};
@@ -55,10 +65,22 @@ export function sanitizeAudioSettings(raw: Partial<PersistedAudioSettings> | nul
       ? (input.eqPreset as EQPresetName)
       : DEFAULT_AUDIO_SETTINGS.eqPreset;
 
+  const automixStyle: TransitionStyle =
+    typeof input.automixStyle === 'string' && VALID_STYLES.has(input.automixStyle as TransitionStyle)
+      ? (input.automixStyle as TransitionStyle)
+      : DEFAULT_AUDIO_SETTINGS.automixStyle;
+
   return {
     crossfadeSeconds,
     isGapless: typeof input.isGapless === 'boolean' ? input.isGapless : DEFAULT_AUDIO_SETTINGS.isGapless,
     isAutomix: typeof input.isAutomix === 'boolean' ? input.isAutomix : DEFAULT_AUDIO_SETTINGS.isAutomix,
+    automixStyle,
+    automixBeatMatch: typeof input.automixBeatMatch === 'boolean' ? input.automixBeatMatch : DEFAULT_AUDIO_SETTINGS.automixBeatMatch,
+    automixTempoAdjust: typeof input.automixTempoAdjust === 'boolean' ? input.automixTempoAdjust : DEFAULT_AUDIO_SETTINGS.automixTempoAdjust,
+    automixCrossfadeFallback:
+      typeof input.automixCrossfadeFallback === 'boolean'
+        ? input.automixCrossfadeFallback
+        : DEFAULT_AUDIO_SETTINGS.automixCrossfadeFallback,
     isNormalized: typeof input.isNormalized === 'boolean' ? input.isNormalized : DEFAULT_AUDIO_SETTINGS.isNormalized,
     isHiFiMode: typeof input.isHiFiMode === 'boolean' ? input.isHiFiMode : DEFAULT_AUDIO_SETTINGS.isHiFiMode,
     isStudioClarity: typeof input.isStudioClarity === 'boolean' ? input.isStudioClarity : DEFAULT_AUDIO_SETTINGS.isStudioClarity,

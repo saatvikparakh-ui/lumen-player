@@ -1,0 +1,463 @@
+package com.lumen.music;
+
+import android.content.Context;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.SeekParameters;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Coordinates dual-ExoPlayer overlapping playback, equal-power gain envelopes,
+ * pitch-preserving tempo matching, and bounded in-memory PCM analysis for Lumen AutoMix on Android.
+ */
+@OptIn(markerClass = UnstableApi.class)
+public class LumenAutoMixCoordinator {
+
+    public interface Callback {
+        void onProgress(float progress);
+        void onCompleted(ExoPlayer incomingPlayer, MediaItem item);
+        void onCancelled();
+        void onError(String message);
+    }
+
+    public static class PcmAnalysisResult {
+        public final int sampleRate;
+        public final float[] samples;
+
+        public PcmAnalysisResult(int sampleRate, float[] samples) {
+            this.sampleRate = sampleRate;
+            this.samples = samples;
+        }
+    }
+
+    private final Context context;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AtomicInteger opGen = new AtomicInteger(0);
+
+    @Nullable
+    private ExoPlayer incomingPlayer = null;
+    @Nullable
+    private MediaItem preparedMediaItem = null;
+    private String preparedTrackId = "";
+    private Runnable mixTickRunnable = null;
+    private Runnable waitReadyTimeoutRunnable = null;
+
+    public LumenAutoMixCoordinator(@NonNull Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    private ExoPlayer buildSecondaryPlayer() {
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .setUsage(C.USAGE_MEDIA)
+                .build();
+
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(4000, 18000, 180, 150)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
+
+        // Never request competing AudioFocus while secondary deck fades in
+        ExoPlayer secondary = new ExoPlayer.Builder(context)
+                .setLoadControl(loadControl)
+                .setAudioAttributes(attrs, false)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build();
+        secondary.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+        secondary.setVolume(0f);
+        return secondary;
+    }
+
+    public void prepareDeck(
+            @NonNull MediaItem item,
+            long entryPositionMs,
+            float tempoRatio,
+            boolean preservePitch
+    ) {
+        mainHandler.post(() -> {
+            if (item.mediaId.equals(preparedTrackId) && incomingPlayer != null) {
+                return;
+            }
+            releaseIncomingPlayerOnly();
+            preparedTrackId = item.mediaId;
+            preparedMediaItem = item;
+            incomingPlayer = buildSecondaryPlayer();
+
+            float clampedRatio = Math.max(0.95f, Math.min(1.05f, tempoRatio));
+            incomingPlayer.setPlaybackParameters(
+                    new PlaybackParameters(clampedRatio, preservePitch ? 1.0f : clampedRatio)
+            );
+            incomingPlayer.setMediaItem(item, Math.max(0L, entryPositionMs));
+            incomingPlayer.setPlayWhenReady(false);
+            incomingPlayer.prepare();
+        });
+    }
+
+    public void executeTransition(
+            @Nullable final ExoPlayer outgoingPlayer,
+            final float masterVolume,
+            @NonNull final MediaItem item,
+            final long entryPositionMs,
+            final long durationMs,
+            final float tempoRatio,
+            final boolean preservePitch,
+            final float gainCompensationLinear,
+            @NonNull final Callback callback
+    ) {
+        final int currentGen = opGen.incrementAndGet();
+        mainHandler.post(() -> {
+            clearRunnables();
+
+            boolean reusePrepared = incomingPlayer != null && item.mediaId.equals(preparedTrackId);
+            if (!reusePrepared) {
+                releaseIncomingPlayerOnly();
+                preparedTrackId = item.mediaId;
+                preparedMediaItem = item;
+                incomingPlayer = buildSecondaryPlayer();
+                incomingPlayer.setMediaItem(item, Math.max(0L, entryPositionMs));
+            } else if (entryPositionMs > 0) {
+                try {
+                    incomingPlayer.seekTo(entryPositionMs);
+                } catch (Exception ignored) {}
+            }
+
+            final ExoPlayer deckIn = incomingPlayer;
+            if (deckIn == null) {
+                callback.onError("Could not allocate secondary ExoPlayer deck");
+                return;
+            }
+
+            final float safeTempo = Math.max(0.95f, Math.min(1.05f, tempoRatio));
+            deckIn.setPlaybackParameters(new PlaybackParameters(safeTempo, preservePitch ? 1.0f : safeTempo));
+            deckIn.setVolume(0f);
+            deckIn.setPlayWhenReady(false);
+
+            final Runnable startMixEnvelope = new Runnable() {
+                private boolean started = false;
+
+                @Override
+                public void run() {
+                    if (started || opGen.get() != currentGen) return;
+                    started = true;
+                    clearTimeoutRunnable();
+
+                    final long startTime = System.currentTimeMillis();
+                    final long fadeMs = Math.max(800L, Math.min(12000L, durationMs));
+                    final float safeGainTrim = Math.max(0.55f, Math.min(1.15f, gainCompensationLinear));
+
+                    deckIn.play();
+
+                    mixTickRunnable = new Runnable() {
+                        @Override
+                        public void run() {
+                            if (opGen.get() != currentGen || incomingPlayer != deckIn) {
+                                return;
+                            }
+                            long elapsed = System.currentTimeMillis() - startTime;
+                            float p = Math.min(1.0f, Math.max(0.0f, (float) elapsed / (float) fadeMs));
+
+                            double angle = p * Math.PI * 0.5;
+                            float outVol = (float) (Math.cos(angle) * masterVolume);
+                            float inVol = (float) (Math.sin(angle) * masterVolume * safeGainTrim);
+
+                            if (outgoingPlayer != null) {
+                                try {
+                                    outgoingPlayer.setVolume(Math.max(0f, Math.min(1f, outVol)));
+                                } catch (Exception ignored) {}
+                            }
+                            try {
+                                deckIn.setVolume(Math.max(0f, Math.min(1f, inVol)));
+                            } catch (Exception ignored) {}
+
+                            if (safeTempo != 1.0f && p >= 0.6f) {
+                                float relax = (p - 0.6f) / 0.4f;
+                                float blendedRate = safeTempo + (1.0f - safeTempo) * relax;
+                                try {
+                                    deckIn.setPlaybackParameters(
+                                            new PlaybackParameters(blendedRate, preservePitch ? 1.0f : blendedRate)
+                                    );
+                                } catch (Exception ignored) {}
+                            }
+
+                            callback.onProgress(p);
+
+                            if (p >= 1.0f) {
+                                clearRunnables();
+                                try {
+                                    deckIn.setVolume(Math.max(0f, Math.min(1f, masterVolume)));
+                                    deckIn.setPlaybackParameters(new PlaybackParameters(1.0f, 1.0f));
+                                } catch (Exception ignored) {}
+
+                                ExoPlayer promoted = incomingPlayer;
+                                incomingPlayer = null;
+                                preparedTrackId = "";
+                                preparedMediaItem = null;
+                                callback.onCompleted(promoted, item);
+                            } else {
+                                mainHandler.postDelayed(this, 30);
+                            }
+                        }
+                    };
+                    mainHandler.post(mixTickRunnable);
+                }
+            };
+
+            if (deckIn.getPlaybackState() == Player.STATE_READY) {
+                startMixEnvelope.run();
+                return;
+            }
+
+            final Player.Listener readyListener = new Player.Listener() {
+                @Override
+                public void onPlaybackStateChanged(int playbackState) {
+                    if (opGen.get() != currentGen) {
+                        deckIn.removeListener(this);
+                        return;
+                    }
+                    if (playbackState == Player.STATE_READY) {
+                        deckIn.removeListener(this);
+                        startMixEnvelope.run();
+                    }
+                }
+
+                @Override
+                public void onPlayerError(@NonNull PlaybackException error) {
+                    deckIn.removeListener(this);
+                    if (opGen.get() == currentGen) {
+                        cancelInternal(false);
+                        callback.onError("Incoming track buffering failed");
+                    }
+                }
+            };
+            deckIn.addListener(readyListener);
+            deckIn.prepare();
+
+            waitReadyTimeoutRunnable = () -> {
+                deckIn.removeListener(readyListener);
+                if (opGen.get() == currentGen) {
+                    if (deckIn.getPlaybackState() == Player.STATE_READY
+                            || deckIn.getPlaybackState() == Player.STATE_BUFFERING) {
+                        startMixEnvelope.run();
+                    } else {
+                        cancelInternal(false);
+                        callback.onError("Incoming track timed out while preparing");
+                    }
+                }
+            };
+            mainHandler.postDelayed(waitReadyTimeoutRunnable, 3000L);
+        });
+    }
+
+    public boolean isTransitionActive() {
+        return mixTickRunnable != null || waitReadyTimeoutRunnable != null;
+    }
+
+    public void cancel(@Nullable ExoPlayer outgoingPlayer, float restoreVolume) {
+        opGen.incrementAndGet();
+        mainHandler.post(() -> {
+            cancelInternal(outgoingPlayer != null);
+            if (outgoingPlayer != null) {
+                try {
+                    outgoingPlayer.setVolume(Math.max(0f, Math.min(1f, restoreVolume)));
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    private void cancelInternal(boolean notifyIdle) {
+        clearRunnables();
+        releaseIncomingPlayerOnly();
+    }
+
+    private void clearTimeoutRunnable() {
+        if (waitReadyTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(waitReadyTimeoutRunnable);
+            waitReadyTimeoutRunnable = null;
+        }
+    }
+
+    private void clearRunnables() {
+        clearTimeoutRunnable();
+        if (mixTickRunnable != null) {
+            mainHandler.removeCallbacks(mixTickRunnable);
+            mixTickRunnable = null;
+        }
+    }
+
+    public void release() {
+        opGen.incrementAndGet();
+        clearRunnables();
+        releaseIncomingPlayerOnly();
+    }
+
+    private void releaseIncomingPlayerOnly() {
+        preparedTrackId = "";
+        preparedMediaItem = null;
+        if (incomingPlayer != null) {
+            try {
+                incomingPlayer.stop();
+                incomingPlayer.clearMediaItems();
+                incomingPlayer.release();
+            } catch (Exception ignored) {}
+            incomingPlayer = null;
+        }
+    }
+
+    /**
+     * Decodes up to maxSeconds of permitted local/stream audio strictly into a bounded downsampled
+     * mono float buffer (~11025 Hz) in memory for DSP BPM, beat, key, and loudness analysis.
+     * Never writes audio data to disk.
+     */
+    @Nullable
+    public static PcmAnalysisResult decodeWindowedMonoPcm(
+            @NonNull Context ctx,
+            @NonNull String url,
+            int maxSeconds
+    ) {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("User-Agent", "Lumen-Android-AutoMix/1.1");
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                extractor.setDataSource(ctx, Uri.parse(url), headers);
+            } else {
+                extractor.setDataSource(url);
+            }
+
+            int audioTrackIndex = -1;
+            MediaFormat audioFormat = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat fmt = extractor.getTrackFormat(i);
+                String mime = fmt.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    audioTrackIndex = i;
+                    audioFormat = fmt;
+                    break;
+                }
+            }
+            if (audioTrackIndex < 0 || audioFormat == null) return null;
+
+            extractor.selectTrack(audioTrackIndex);
+            String mime = audioFormat.getString(MediaFormat.KEY_MIME);
+            if (mime == null) return null;
+
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(audioFormat, null, null, 0);
+            codec.start();
+
+            int sampleRate = audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                    ? audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
+            int channels = audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                    ? audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 2;
+
+            // Downsample cleanly to ~11025 Hz during decode extraction so memory remains tiny (<1MB)
+            int targetRate = 11025;
+            int decimation = Math.max(1, Math.round((float) sampleRate / (float) targetRate));
+            int effectiveRate = Math.max(8000, sampleRate / decimation);
+            int maxOutSamples = Math.min(240_000, effectiveRate * Math.max(8, Math.min(25, maxSeconds)));
+
+            float[] outSamples = new float[maxOutSamples];
+            int outCount = 0;
+            int frameCounter = 0;
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false;
+            boolean outputDone = false;
+            long deadlineMs = System.currentTimeMillis() + 2500L;
+
+            while (!outputDone && outCount < maxOutSamples && System.currentTimeMillis() < deadlineMs) {
+                if (!inputDone) {
+                    int inIdx = codec.dequeueInputBuffer(8000);
+                    if (inIdx >= 0) {
+                        ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                        if (inBuf != null) {
+                            int sampleSize = extractor.readSampleData(inBuf, 0);
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                long ptsUs = extractor.getSampleTime();
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, ptsUs, 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                }
+
+                int outIdx = codec.dequeueOutputBuffer(info, 8000);
+                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat outFmt = codec.getOutputFormat();
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        decimation = Math.max(1, Math.round((float) sampleRate / (float) targetRate));
+                        effectiveRate = Math.max(8000, sampleRate / decimation);
+                    }
+                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        channels = Math.max(1, outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+                    }
+                } else if (outIdx >= 0) {
+                    ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                    if (outBuf != null && info.size > 0) {
+                        outBuf.position(info.offset);
+                        outBuf.limit(info.offset + info.size);
+                        outBuf.order(ByteOrder.LITTLE_ENDIAN);
+
+                        int stride = Math.max(1, channels) * 2;
+                        while (outBuf.remaining() >= stride && outCount < maxOutSamples) {
+                            float sum = 0f;
+                            for (int ch = 0; ch < channels; ch++) {
+                                sum += outBuf.getShort() / 32768f;
+                            }
+                            if ((frameCounter % decimation) == 0) {
+                                outSamples[outCount++] = sum / channels;
+                            }
+                            frameCounter++;
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIdx, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true;
+                    }
+                }
+            }
+
+            if (outCount < 4096) return null;
+            float[] trimmed = new float[outCount];
+            System.arraycopy(outSamples, 0, trimmed, 0, outCount);
+            return new PcmAnalysisResult(effectiveRate, trimmed);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            try {
+                if (codec != null) {
+                    codec.stop();
+                    codec.release();
+                }
+            } catch (Exception ignored) {}
+            try {
+                extractor.release();
+            } catch (Exception ignored) {}
+        }
+    }
+}

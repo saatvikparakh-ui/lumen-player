@@ -49,6 +49,7 @@ import { useTvMode } from '../../hooks/useTvMode';
 import { FirebaseAuthService } from '../../services/firebaseAuthService';
 import { FirestoreService } from '../../services/firestoreService';
 import { AudioEngine, EQ_FREQUENCIES, EQ_PRESETS } from '../../services/audioEngine';
+import type { TransitionStyle } from '../../services/automix/autoMixTypes';
 import { PreferenceService, POPULAR_GENRES, POPULAR_VERIFIED_ARTISTS } from '../../services/preferenceService';
 import { ArtistService, AlbumMetadata } from '../../services/artistService';
 import { StreamingService } from '../../services/streamingService';
@@ -165,6 +166,10 @@ export const SettingsHubModal: React.FC<Props> = ({
   const [crossfade, setCrossfade] = useState<number>(() => AudioEngine.getCrossfade());
   const [isGapless, setIsGapless] = useState<boolean>(() => AudioEngine.getGapless());
   const [isAutomix, setIsAutomix] = useState<boolean>(() => AudioEngine.getAutomix());
+  const [automixStyle, setAutomixStyle] = useState<TransitionStyle>(() => AudioEngine.getAutomixStyle());
+  const [automixBeatMatch, setAutomixBeatMatch] = useState<boolean>(() => AudioEngine.getAutomixBeatMatch());
+  const [automixTempoAdjust, setAutomixTempoAdjust] = useState<boolean>(() => AudioEngine.getAutomixTempoAdjust());
+  const [automixCrossfadeFallback, setAutomixCrossfadeFallback] = useState<boolean>(() => AudioEngine.getAutomixCrossfadeFallback());
   const [isNormalized, setIsNormalized] = useState<boolean>(() => AudioEngine.getNormalisation());
   const [isStudioClarity, setIsStudioClarity] = useState<boolean>(() => AudioEngine.getStudioClarity());
   const [isDataSaver, setIsDataSaver] = useState<boolean>(() => AudioEngine.getDataSaver());
@@ -560,6 +565,34 @@ export const SettingsHubModal: React.FC<Props> = ({
     const next = !isAutomix;
     setIsAutomix(next);
     AudioEngine.setAutomix(next);
+  };
+
+  const handleSelectAutomixStyle = (style: TransitionStyle) => {
+    setAutomixStyle(style);
+    AudioEngine.setAutomixStyle(style);
+  };
+
+  const handleToggleAutomixBeatMatch = () => {
+    const next = !automixBeatMatch;
+    setAutomixBeatMatch(next);
+    AudioEngine.setAutomixBeatMatch(next);
+  };
+
+  const handleToggleAutomixTempo = () => {
+    const next = !automixTempoAdjust;
+    setAutomixTempoAdjust(next);
+    AudioEngine.setAutomixTempoAdjust(next);
+  };
+
+  const handleToggleAutomixFallback = () => {
+    const next = !automixCrossfadeFallback;
+    setAutomixCrossfadeFallback(next);
+    AudioEngine.setAutomixCrossfadeFallback(next);
+  };
+
+  const handleChangeCrossfade = (sec: number) => {
+    setCrossfade(sec);
+    AudioEngine.setCrossfade(sec);
   };
 
   const handleToggleNormalized = () => {
@@ -1203,44 +1236,130 @@ export const SettingsHubModal: React.FC<Props> = ({
                   </button>
                 </div>
 
-                {/* 2. Seamless Automix & Gapless Playback */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between">
+                {/* 2. Lumen AutoMix Intelligent Mixing & Gapless Playback */}
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-white/[0.04] to-white/[0.015] border border-white/10 space-y-3.5">
+                  <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h5 className="text-xs font-bold text-white">Automix</h5>
-                      <p className="text-[10px] text-white/50 mt-0.5">Smooth beat-matched track transitions</p>
+                      <h5 className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>Automatic AutoMix</span>
+                        <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-lumen-cyan/15 text-lumen-cyan border border-lumen-cyan/30">
+                          INTELLIGENT DSP
+                        </span>
+                      </h5>
+                      <p className="text-[10.5px] text-white/50 mt-0.5">
+                        Automatically transition near natural song endings (Mix Next always works manually)
+                      </p>
                     </div>
                     <button
+                      type="button"
                       onClick={handleToggleAutomix}
-                      className={`w-11 h-6 rounded-full transition-colors relative flex items-center px-1 ${
+                      className={`w-11 h-6 rounded-full transition-colors relative flex items-center px-1 shrink-0 cursor-pointer ${
                         isAutomix ? 'bg-lumen-cyan' : 'bg-white/15'
                       }`}
                     >
-                      <div 
+                      <div
                         className={`w-4 h-4 rounded-full bg-black shadow-md transition-transform ${
                           isAutomix ? 'translate-x-5' : 'translate-x-0'
-                        }`} 
+                        }`}
                       />
                     </button>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between">
-                    <div>
-                      <h5 className="text-xs font-bold text-white">Gapless Playback</h5>
-                      <p className="text-[10px] text-white/50 mt-0.5">Zero silence between consecutive tracks</p>
+                  {/* Transition Style */}
+                  <div className="space-y-1.5 pt-2 border-t border-white/10">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-white/50 block">
+                      Transition Style
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['intelligent', 'smooth', 'energetic'] as const).map((style) => (
+                        <button
+                          key={style}
+                          type="button"
+                          onClick={() => handleSelectAutomixStyle(style)}
+                          className={`py-2 px-2 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
+                            automixStyle === style
+                              ? 'bg-white text-black font-bold border-white shadow-md'
+                              : 'bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          {style}
+                        </button>
+                      ))}
                     </div>
+                  </div>
+
+                  {/* Sub-toggles: Beat Match, Pitch-Preserving Tempo, Crossfade Fallback, Gapless */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     <button
-                      onClick={handleToggleGapless}
-                      className={`w-11 h-6 rounded-full transition-colors relative flex items-center px-1 ${
-                        isGapless ? 'bg-lumen-cyan' : 'bg-white/15'
-                      }`}
+                      type="button"
+                      onClick={handleToggleAutomixBeatMatch}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-left cursor-pointer hover:bg-white/[0.06]"
                     >
-                      <div 
-                        className={`w-4 h-4 rounded-full bg-black shadow-md transition-transform ${
-                          isGapless ? 'translate-x-5' : 'translate-x-0'
-                        }`} 
-                      />
+                      <div className="pr-2">
+                        <div className="text-[11px] font-bold text-white">Beat Matching</div>
+                        <div className="text-[9.5px] text-white/45">Lock downbeats when reliable</div>
+                      </div>
+                      <div className={`w-9 h-5 rounded-full px-0.5 flex items-center shrink-0 transition-colors ${automixBeatMatch ? 'bg-lumen-cyan' : 'bg-white/15'}`}>
+                        <div className={`w-4 h-4 rounded-full bg-black transition-transform ${automixBeatMatch ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleAutomixTempo}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-left cursor-pointer hover:bg-white/[0.06]"
+                    >
+                      <div className="pr-2">
+                        <div className="text-[11px] font-bold text-white">Tempo Match (±3%)</div>
+                        <div className="text-[9.5px] text-white/45">Pitch-preserving stretch</div>
+                      </div>
+                      <div className={`w-9 h-5 rounded-full px-0.5 flex items-center shrink-0 transition-colors ${automixTempoAdjust ? 'bg-lumen-cyan' : 'bg-white/15'}`}>
+                        <div className={`w-4 h-4 rounded-full bg-black transition-transform ${automixTempoAdjust ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleAutomixFallback}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-left cursor-pointer hover:bg-white/[0.06]"
+                    >
+                      <div className="pr-2">
+                        <div className="text-[11px] font-bold text-white">Crossfade Fallback</div>
+                        <div className="text-[9.5px] text-white/45">Equal-power curve on streams</div>
+                      </div>
+                      <div className={`w-9 h-5 rounded-full px-0.5 flex items-center shrink-0 transition-colors ${automixCrossfadeFallback ? 'bg-lumen-cyan' : 'bg-white/15'}`}>
+                        <div className={`w-4 h-4 rounded-full bg-black transition-transform ${automixCrossfadeFallback ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleGapless}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-left cursor-pointer hover:bg-white/[0.06]"
+                    >
+                      <div className="pr-2">
+                        <div className="text-[11px] font-bold text-white">Gapless Album Flow</div>
+                        <div className="text-[9.5px] text-white/45">Keep continuous album segues</div>
+                      </div>
+                      <div className={`w-9 h-5 rounded-full px-0.5 flex items-center shrink-0 transition-colors ${isGapless ? 'bg-lumen-cyan' : 'bg-white/15'}`}>
+                        <div className={`w-4 h-4 rounded-full bg-black transition-transform ${isGapless ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Crossfade Fallback Duration */}
+                  <div className="pt-1 flex items-center gap-3">
+                    <span className="text-[10.5px] text-white/60 whitespace-nowrap">Fallback Fade</span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={10}
+                      step={1}
+                      value={crossfade || 4}
+                      onChange={(e) => handleChangeCrossfade(parseInt(e.target.value, 10))}
+                      className="flex-1 accent-lumen-cyan h-1.5 bg-white/10 rounded-full cursor-pointer"
+                    />
+                    <span className="text-[10.5px] font-mono text-lumen-cyan w-7 text-right">{crossfade || 4}s</span>
                   </div>
                 </div>
 

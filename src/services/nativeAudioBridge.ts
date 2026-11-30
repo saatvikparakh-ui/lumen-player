@@ -45,6 +45,38 @@ export interface LumenAudioPluginInterface {
     }>;
   }): Promise<void>;
   clearAppCache(): Promise<{ cleared: boolean; freedMb: number }>;
+
+  // Lumen AutoMix Native Bridge Methods
+  prepareAutoMixDeck(options: {
+    trackId: string;
+    url: string;
+    title: string;
+    artist: string;
+    album: string;
+    artworkUrl: string;
+    entryPositionMs: number;
+    tempoRatio: number;
+    preservePitch: boolean;
+  }): Promise<{ prepared: boolean }>;
+  executeAutoMixTransition(options: {
+    trackId: string;
+    url: string;
+    title: string;
+    artist: string;
+    album: string;
+    artworkUrl: string;
+    entryPositionMs: number;
+    durationMs: number;
+    tempoRatio: number;
+    preservePitch: boolean;
+    gainCompensationLinear: number;
+  }): Promise<{ started: boolean }>;
+  cancelAutoMixTransition(): Promise<{ cancelled: boolean }>;
+  analyzeTrackAudio(options: {
+    url: string;
+    maxSeconds?: number;
+  }): Promise<{ sampleRate: number; samples: number[] }>;
+
   addListener(
     eventName: 'onPlaybackStateChange',
     listenerFunc: (data: { isPlaying: boolean; positionMs: number; durationMs: number }) => void
@@ -59,6 +91,15 @@ export interface LumenAudioPluginInterface {
   addListener(
     eventName: 'onAudioSpectrum',
     listenerFunc: (data: { bass: number; mid: number; treble: number; left: number; right: number }) => void
+  ): Promise<any>;
+  addListener(
+    eventName: 'onAutoMixEvent',
+    listenerFunc: (data: {
+      stage: 'mixing' | 'completed' | 'cancelled' | 'error';
+      progress?: number;
+      trackId?: string;
+      message?: string;
+    }) => void
   ): Promise<any>;
 }
 

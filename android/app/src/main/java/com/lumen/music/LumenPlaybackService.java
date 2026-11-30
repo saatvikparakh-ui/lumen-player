@@ -51,6 +51,10 @@ public class LumenPlaybackService extends MediaSessionService {
     private static LumenPlaybackService instance;
     private ExoPlayer player;
     private ForwardingPlayer forwardingPlayer;
+    private Player.Listener primaryPlayerListener;
+    private AudioAttributes musicAudioAttributes;
+    private LumenAutoMixCoordinator autoMixCoordinator;
+    private float masterUserVolume = 1.0f;
     private MediaSession mediaSession;
     private PendingIntent sessionActivityPendingIntent;
     private Bitmap currentArtworkBitmap = null;
@@ -266,10 +270,11 @@ public class LumenPlaybackService extends MediaSessionService {
         createNotificationChannel();
 
         // 3. Initialize ExoPlayer with fast-start/fast-seek LoadControl for zero-lag playback & scrubbing
-        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+        musicAudioAttributes = new AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .setUsage(C.USAGE_MEDIA)
                 .build();
+        autoMixCoordinator = new LumenAutoMixCoordinator(this);
 
         // Data-efficient fast-start LoadControl: 30s look-ahead + 30s back-buffer saves ~70% skip bandwidth
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
@@ -380,7 +385,7 @@ public class LumenPlaybackService extends MediaSessionService {
 
         player = new ExoPlayer.Builder(this, renderersFactory)
                 .setLoadControl(loadControl)
-                .setAudioAttributes(audioAttributes, true)
+                .setAudioAttributes(musicAudioAttributes, true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build();
@@ -388,47 +393,7 @@ public class LumenPlaybackService extends MediaSessionService {
         player.setPlayWhenReady(false);
 
         // 3. Wrap Player with ForwardingPlayer so Media3 Notification and Bluetooth Earbuds Always Have Next/Prev Available
-        forwardingPlayer = new ForwardingPlayer(player) {
-            @Override
-            public Commands getAvailableCommands() {
-                return super.getAvailableCommands()
-                        .buildUpon()
-                        .add(Player.COMMAND_SEEK_TO_NEXT)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                        .build();
-            }
-
-            @Override
-            public boolean isCommandAvailable(int command) {
-                if (command == Player.COMMAND_SEEK_TO_NEXT || command == Player.COMMAND_SEEK_TO_PREVIOUS
-                        || command == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM || command == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) {
-                    return true;
-                }
-                return super.isCommandAvailable(command);
-            }
-
-            @Override
-            public void seekToNext() {
-                next();
-            }
-
-            @Override
-            public void seekToNextMediaItem() {
-                next();
-            }
-
-            @Override
-            public void seekToPrevious() {
-                prev();
-            }
-
-            @Override
-            public void seekToPreviousMediaItem() {
-                prev();
-            }
-        };
+        forwardingPlayer = createForwardingPlayer(player);
 
         // 4. Session PendingIntent
         Intent sessionActivityIntent = new Intent(this, MainActivity.class);
@@ -518,7 +483,7 @@ public class LumenPlaybackService extends MediaSessionService {
         }
 
         // 8. Player Listeners for State, Widgets, and App Bridge
-        player.addListener(new Player.Listener() {
+        primaryPlayerListener = new Player.Listener() {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 updateWakeLockState();
@@ -657,7 +622,52 @@ public class LumenPlaybackService extends MediaSessionService {
                     }
                 }
             }
-        });
+        };
+        player.addListener(primaryPlayerListener);
+    }
+
+    private ForwardingPlayer createForwardingPlayer(ExoPlayer target) {
+        return new ForwardingPlayer(target) {
+            @Override
+            public Commands getAvailableCommands() {
+                return super.getAvailableCommands()
+                        .buildUpon()
+                        .add(Player.COMMAND_SEEK_TO_NEXT)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        .build();
+            }
+
+            @Override
+            public boolean isCommandAvailable(int command) {
+                if (command == Player.COMMAND_SEEK_TO_NEXT || command == Player.COMMAND_SEEK_TO_PREVIOUS
+                        || command == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM || command == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) {
+                    return true;
+                }
+                return super.isCommandAvailable(command);
+            }
+
+            @Override
+            public void seekToNext() {
+                next();
+            }
+
+            @Override
+            public void seekToNextMediaItem() {
+                next();
+            }
+
+            @Override
+            public void seekToPrevious() {
+                prev();
+            }
+
+            @Override
+            public void seekToPreviousMediaItem() {
+                prev();
+            }
+        };
     }
 
     private void createNotificationChannel() {
@@ -849,6 +859,8 @@ public class LumenPlaybackService extends MediaSessionService {
 
     public void playTrack(String trackId, String url, String title, String artist, String album, String artworkUrl, long durationMs, long startPositionMs) {
         if (player == null || url == null || url.isEmpty()) return;
+        cancelAutoMixIfActive();
+        player.setVolume(masterUserVolume);
 
         MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
                 .setTitle(title != null ? title : "Unknown Title")
@@ -899,6 +911,7 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     public void pause() {
+        cancelAutoMixIfActive();
         if (player != null) {
             player.pause();
             if (LumenAudioPlugin.getInstance() != null) {
@@ -919,6 +932,7 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     public void seekTo(long positionMs) {
+        cancelAutoMixIfActive();
         if (player != null) {
             long dur = player.getDuration();
             long safePos = Math.max(0L, positionMs);
@@ -937,14 +951,16 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     public void setVolume(float volume) {
+        masterUserVolume = Math.max(0f, Math.min(1f, volume));
         if (player != null) {
-            player.setVolume(Math.max(0f, Math.min(1f, volume)));
+            player.setVolume(masterUserVolume);
         }
     }
 
     private long lastControlSkipTime = 0;
 
     public void prev() {
+        cancelAutoMixIfActive();
         long now = System.currentTimeMillis();
         if (now - lastControlSkipTime < 250) return;
         lastControlSkipTime = now;
@@ -964,6 +980,7 @@ public class LumenPlaybackService extends MediaSessionService {
     }
 
     public void next() {
+        cancelAutoMixIfActive();
         long now = System.currentTimeMillis();
         if (now - lastControlSkipTime < 250) return;
         lastControlSkipTime = now;
@@ -1095,6 +1112,9 @@ public class LumenPlaybackService extends MediaSessionService {
         } catch (Exception ignored) {}
         releaseStudioClarityAudioFx();
         releaseWakeLocks();
+        if (autoMixCoordinator != null) {
+            autoMixCoordinator.release();
+        }
         instance = null;
         if (mediaSession != null) {
             mediaSession.release();
@@ -1105,5 +1125,180 @@ public class LumenPlaybackService extends MediaSessionService {
             player = null;
         }
         super.onDestroy();
+    }
+
+    private MediaItem buildMediaItem(String trackId, String url, String title, String artist, String album, String artworkUrl) {
+        MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                .setTitle(title != null ? title : "Unknown Title")
+                .setArtist(artist != null ? artist : "Unknown Artist")
+                .setAlbumTitle(album != null ? album : "Lumen Hi-Fi");
+        if (artworkUrl != null && !artworkUrl.isEmpty()) {
+            try {
+                metaBuilder.setArtworkUri(Uri.parse(artworkUrl));
+            } catch (Exception ignored) {}
+        }
+        return new MediaItem.Builder()
+                .setUri(Uri.parse(url))
+                .setMediaId(trackId != null && !trackId.isEmpty() ? trackId : url)
+                .setMediaMetadata(metaBuilder.build())
+                .build();
+    }
+
+    private void cancelAutoMixIfActive() {
+        if (autoMixCoordinator != null && autoMixCoordinator.isTransitionActive()) {
+            autoMixCoordinator.cancel(player, masterUserVolume);
+            if (LumenAudioPlugin.getInstance() != null) {
+                LumenAudioPlugin.getInstance().notifyAutoMixEvent("cancelled", 0f, "", "Cancelled");
+            }
+        }
+    }
+
+    public void cancelAutoMixTransition() {
+        if (autoMixCoordinator != null) {
+            autoMixCoordinator.cancel(player, masterUserVolume);
+        }
+    }
+
+    public void prepareAutoMixDeck(
+            String trackId,
+            String url,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl,
+            long entryPositionMs,
+            float tempoRatio,
+            boolean preservePitch
+    ) {
+        if (autoMixCoordinator == null || url == null || url.isEmpty()) return;
+        MediaItem item = buildMediaItem(trackId, url, title, artist, album, artworkUrl);
+        autoMixCoordinator.prepareDeck(item, entryPositionMs, tempoRatio, preservePitch);
+    }
+
+    public void executeAutoMixTransition(
+            String trackId,
+            String url,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl,
+            long entryPositionMs,
+            long durationMs,
+            float tempoRatio,
+            boolean preservePitch,
+            float gainCompensationLinear
+    ) {
+        if (autoMixCoordinator == null || url == null || url.isEmpty()) {
+            if (LumenAudioPlugin.getInstance() != null) {
+                LumenAudioPlugin.getInstance().notifyAutoMixEvent("error", 0f, trackId, "Invalid incoming stream");
+            }
+            return;
+        }
+        final MediaItem incomingItem = buildMediaItem(trackId, url, title, artist, album, artworkUrl);
+        autoMixCoordinator.executeTransition(
+                player,
+                masterUserVolume,
+                incomingItem,
+                entryPositionMs,
+                durationMs,
+                tempoRatio,
+                preservePitch,
+                gainCompensationLinear,
+                new LumenAutoMixCoordinator.Callback() {
+                    @Override
+                    public void onProgress(float progress) {
+                        if (LumenAudioPlugin.getInstance() != null) {
+                            LumenAudioPlugin.getInstance().notifyAutoMixEvent("mixing", progress, trackId, null);
+                        }
+                    }
+
+                    @Override
+                    public void onCompleted(ExoPlayer incomingPlayer, MediaItem item) {
+                        promoteAutoMixDeck(incomingPlayer, item, title, artist, album, artworkUrl);
+                    }
+
+                    @Override
+                    public void onCancelled() {
+                        if (LumenAudioPlugin.getInstance() != null) {
+                            LumenAudioPlugin.getInstance().notifyAutoMixEvent("cancelled", 0f, trackId, "Cancelled");
+                        }
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        if (LumenAudioPlugin.getInstance() != null) {
+                            LumenAudioPlugin.getInstance().notifyAutoMixEvent("error", 0f, trackId, message);
+                        }
+                    }
+                }
+        );
+    }
+
+    private void promoteAutoMixDeck(
+            ExoPlayer incomingPlayer,
+            MediaItem item,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl
+    ) {
+        if (incomingPlayer == null) return;
+        int prevRepeatMode = Player.REPEAT_MODE_OFF;
+        boolean prevShuffle = false;
+        ExoPlayer oldPlayer = player;
+        if (oldPlayer != null) {
+            prevRepeatMode = oldPlayer.getRepeatMode();
+            prevShuffle = oldPlayer.getShuffleModeEnabled();
+            if (primaryPlayerListener != null) {
+                try { oldPlayer.removeListener(primaryPlayerListener); } catch (Exception ignored) {}
+            }
+        }
+
+        player = incomingPlayer;
+        if (musicAudioAttributes != null) {
+            player.setAudioAttributes(musicAudioAttributes, true);
+        }
+        player.setRepeatMode(prevRepeatMode);
+        player.setShuffleModeEnabled(prevShuffle);
+        player.setVolume(masterUserVolume);
+        if (primaryPlayerListener != null) {
+            player.addListener(primaryPlayerListener);
+        }
+        forwardingPlayer = createForwardingPlayer(player);
+        if (mediaSession != null) {
+            mediaSession.setPlayer(forwardingPlayer);
+        }
+
+        if (oldPlayer != null && oldPlayer != player) {
+            try {
+                oldPlayer.stop();
+                oldPlayer.clearMediaItems();
+                oldPlayer.release();
+            } catch (Exception ignored) {}
+        }
+
+        LumenPlaybackState state = LumenPlaybackState.get();
+        state.trackId = item.mediaId;
+        state.title = title != null ? title : "Unknown Title";
+        state.artist = artist != null ? artist : "Unknown Artist";
+        state.album = album != null ? album : "Lumen Hi-Fi";
+        state.artworkUrl = artworkUrl != null ? artworkUrl : "";
+        state.positionMs = player.getCurrentPosition();
+        state.durationMs = Math.max(0L, player.getDuration());
+        state.isPlaying = true;
+        state.save(getApplicationContext());
+
+        applyStudioClarityAudioFx();
+        loadArtworkForNotification(state.artworkUrl);
+        updateNotification();
+        updateWidgetsImmediate();
+
+        progressHandler.removeCallbacks(progressRunnable);
+        progressHandler.post(progressRunnable);
+
+        if (LumenAudioPlugin.getInstance() != null) {
+            LumenAudioPlugin.getInstance().notifyStateChange(true, state.positionMs, state.durationMs);
+            LumenAudioPlugin.getInstance().notifyAutoMixEvent("completed", 1.0f, item.mediaId, null);
+        }
     }
 }

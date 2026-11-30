@@ -1,25 +1,25 @@
 {
-  "appVersion": "1.1.8",
-  "webBundleVersion": "1.1.8",
-  "minNativeVersionCode": 15,
+  "appVersion": "1.2.0",
+  "webBundleVersion": "1.2.0",
+  "minNativeVersionCode": 17,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "293d182d6a4e2a00958d6cfdfc4895d860e98179573366c85044eaa71983f49d",
+  "webBundleSha256": "a00c30a764a66697b21809d6cd28166658170f3adc9b7721adc362b597265dfa",
   "androidNative": {
-    "versionCode": 15,
-    "versionName": "1.1.8",
+    "versionCode": 17,
+    "versionName": "1.2.0",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "783d3bc0bc1d3556147f4ed0fa7797b2df8092e135c548f7e494010af7fd643a",
-    "releaseNotes": "Lumen v1.1.8 — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile."
+    "apkSha256": "6b634fbc5143b80250eb9e34ee29bdfaa29aa84ad153f69a72742d67876980c4",
+    "releaseNotes": "Lumen v1.2.0 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
   },
   "windows": {
-    "version": "1.1.8",
+    "version": "1.2.0",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "bfa6587a75de29a003b665e9c8535f49d84f8a78b696fab9d9aeb9c9b3b8c073",
-    "releaseNotes": "Lumen v1.1.8 — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile."
+    "installerSha256": "6f79734427e4b50550c80a742d693ac728e2f6c2a936b882db976a180effc167",
+    "releaseNotes": "Lumen v1.2.0 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
   },
-  "releaseNotes": "Lumen v1.1.8 — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile.",
-  "publishedAt": "2026-11-30T15:07:33.299Z"
+  "releaseNotes": "Lumen v1.2.0 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).",
+  "publishedAt": "2026-11-30T15:58:02.087Z"
 }

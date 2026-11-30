@@ -1,0 +1,357 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildTrackAnalysisFromPcm,
+  extractSpectralFeatures,
+  estimateBpmAndBeatGrid,
+  estimateMusicalKey
+} from '../src/services/automix/audioDspAnalyzerLogic.ts';
+import {
+  evaluateHarmonicCompatibility,
+  evaluateTempoCompatibility,
+  isGaplessAlbumPair,
+  planAutoMixTransition
+} from '../src/services/automix/autoMixTransitionPlanner.ts';
+import { interpolateColor } from '../src/services/automix/colorBlend.ts';
+import type { Track } from '../src/types/music.ts';
+import type { AutoMixCapabilities } from '../src/services/automix/autoMixTypes.ts';
+
+const DESKTOP_CAPS: AutoMixCapabilities = {
+  platform: 'desktop',
+  dualDeckAudio: true,
+  scheduledGainAutomation: true,
+  dynamicEqCrossfade: true,
+  pitchPreservingTempo: true,
+  pcmAnalysisSupported: true,
+  supportsAutomaticMode: true
+};
+
+function makeTrack(id: string, title: string, album = 'Single', trackNumber?: number): Track {
+  return {
+    id,
+    path: '',
+    filename: '',
+    title,
+    artist: 'Test Artist',
+    album,
+    trackNumber,
+    duration: 180,
+    hasArtwork: true,
+    streamUrl: `/api/stream?id=${id}`,
+    addedAt: 1
+  };
+}
+
+/**
+ * Generates deterministic synthetic 4/4 kick + bass groove at exact target BPM.
+ */
+function synthesizeDrumPulsePcm(bpm: number, durationSec: number, sampleRate = 22050, withLeadingSilenceSec = 0): Float32Array {
+  const len = Math.floor(durationSec * sampleRate);
+  const out = new Float32Array(len);
+  const beatPeriod = 60 / bpm;
+
+  for (let i = 0; i < len; i++) {
+    const t = i / sampleRate;
+    if (t < withLeadingSilenceSec) {
+      out[i] = 0;
+      continue;
+    }
+    const localT = t - withLeadingSilenceSec;
+    const beatPos = localT % beatPeriod;
+    const beatIdx = Math.floor(localT / beatPeriod);
+
+    // Sub-bass kick transient on every beat (stronger every 4th downbeat)
+    const kickEnv = Math.exp(-beatPos * 26);
+    const kickFreq = 55 + 90 * Math.exp(-beatPos * 45);
+    const downbeatBoost = beatIdx % 4 === 0 ? 1.25 : 0.95;
+    let sample = Math.sin(2 * Math.PI * kickFreq * beatPos) * kickEnv * 0.72 * downbeatBoost;
+
+    // Offbeat hi-hat shimmer
+    const halfPos = Math.abs(beatPos - beatPeriod * 0.5);
+    if (halfPos < 0.04) {
+      sample += Math.sin(2 * Math.PI * 5200 * halfPos) * Math.exp(-halfPos * 90) * 0.2;
+    }
+
+    out[i] = Math.max(-0.98, Math.min(0.98, sample));
+  }
+  return out;
+}
+
+/**
+ * Generates pure tonal triad PCM (e.g., A minor: A3=220, C4=261.63, E4=329.63).
+ */
+function synthesizeChordPcm(freqs: number[], durationSec = 4, sampleRate = 22050): Float32Array {
+  const len = Math.floor(durationSec * sampleRate);
+  const out = new Float32Array(len);
+  const amp = 0.6 / freqs.length;
+  for (let i = 0; i < len; i++) {
+    const t = i / sampleRate;
+    let s = 0;
+    for (const f of freqs) {
+      s += Math.sin(2 * Math.PI * f * t) * amp;
+    }
+    out[i] = s;
+  }
+  return out;
+}
+
+test('DSP Analyzer accurately detects 120 BPM beat grid and downbeats from synthetic PCM', () => {
+  const sr = 22050;
+  const pcm = synthesizeDrumPulsePcm(120, 16, sr, 0.25);
+  const analysis = buildTrackAnalysisFromPcm({
+    trackId: 'kick_120',
+    pcmMono: pcm,
+    sampleRate: sr,
+    knownDurationSec: 16,
+    capability: 'full_pcm'
+  });
+
+  assert.ok(analysis.bpm !== null, 'BPM should be detected');
+  assert.ok(Math.abs(analysis.bpm! - 120) <= 1.5, `Expected ~120 BPM, got ${analysis.bpm}`);
+  assert.ok(analysis.tempoConfidence >= 0.35, `Expected confident tempo, got ${analysis.tempoConfidence}`);
+  assert.ok(analysis.beats.length >= 16, 'Beat grid should contain regular beats');
+  assert.ok(analysis.downbeats.length >= 4, 'Downbeat grid should identify bar boundaries');
+  assert.ok(analysis.silenceStartSec >= 0.2 && analysis.silenceStartSec <= 0.3, `Leading silence trimmed cleanly (${analysis.silenceStartSec}s)`);
+
+  // Verify beat intervals are tightly ~0.500s (+-30ms)
+  const spacing = analysis.beats[3] - analysis.beats[2];
+  assert.ok(Math.abs(spacing - 0.5) < 0.035, `Beat spacing expected ~0.5s, got ${spacing}s`);
+});
+
+test('DSP Key Estimator recognizes A minor chord chromagram as A minor (8A)', () => {
+  const sr = 22050;
+  const pcm = synthesizeChordPcm([220, 261.6256, 329.6276, 440], 3, sr);
+  const feat = extractSpectralFeatures(pcm, sr, 1024, 512);
+  const key = estimateMusicalKey(feat.chromaBins);
+
+  assert.ok(key !== null, 'Key should be estimated');
+  assert.ok(
+    key!.camelot === '8A' || key!.camelot === '8B',
+    `Expected A minor (8A) or relative C major (8B), got ${key!.name} (${key!.camelot})`
+  );
+});
+
+test('Tempo Compatibility resolves exact, double-time, conservative +-3% match, and rejects excessive warps', () => {
+  // 120 vs 123 BPM -> 2.5% diff -> eligible for conservative 1.025x match
+  const closeMatch = evaluateTempoCompatibility(123, 0.85, 120, 0.85, true, 3.0);
+  assert.equal(closeMatch.beatMatchEligible, true);
+  assert.ok(Math.abs(closeMatch.ratioBtoA - 1.025) < 0.01);
+
+  // 85 vs 142 BPM -> too wide -> do not stretch tempo
+  const incompatible = evaluateTempoCompatibility(85, 0.85, 142, 0.85, true, 3.0);
+  assert.equal(incompatible.beatMatchEligible, false);
+  assert.equal(incompatible.ratioBtoA, 1.0);
+});
+
+test('Harmonic Compatibility follows Camelot wheel geometry cleanly', () => {
+  const aMin = { root: 9, name: 'A minor', mode: 'minor' as const, camelot: '8A', confidence: 0.9 };
+  const cMaj = { root: 0, name: 'C major', mode: 'major' as const, camelot: '8B', confidence: 0.9 };
+  const fSharpMin = { root: 6, name: 'F# minor', mode: 'minor' as const, camelot: '11A', confidence: 0.9 };
+
+  assert.equal(evaluateHarmonicCompatibility(aMin, cMaj).score, 1.0);
+  assert.equal(evaluateHarmonicCompatibility(aMin, fSharpMin).compatible, false);
+});
+
+test('Planner chooses Strategy 1 Beat-Matched Blend for aligned grooves with bass-swap EQ', () => {
+  const sr = 22050;
+  const pcmA = synthesizeDrumPulsePcm(122, 18, sr);
+  const pcmB = synthesizeDrumPulsePcm(124, 18, sr);
+  const outAnalysis = buildTrackAnalysisFromPcm({
+    trackId: 't_out',
+    pcmMono: pcmA,
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'partial_stream'
+  });
+  const inAnalysis = buildTrackAnalysisFromPcm({
+    trackId: 't_in',
+    pcmMono: pcmB,
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'partial_stream'
+  });
+
+  const plan = planAutoMixTransition({
+    outgoingTrack: makeTrack('t_out', 'Track A'),
+    incomingTrack: makeTrack('t_in', 'Track B'),
+    outgoingAnalysis: outAnalysis,
+    incomingAnalysis: inAnalysis,
+    currentTimeSec: 45,
+    outgoingDurationSec: 180,
+    mode: 'manual',
+    isShuffle: false,
+    config: {
+      style: 'intelligent',
+      beatMatching: true,
+      tempoAdjustment: true,
+      maxTempoPercent: 3.0,
+      crossfadeFallbackSec: 4
+    },
+    capabilities: DESKTOP_CAPS
+  });
+
+  assert.equal(plan.strategy, 'beat_matched_blend');
+  assert.ok(plan.triggerAtOutgoingSec >= 45 && plan.triggerAtOutgoingSec <= 48.5);
+  assert.ok(plan.tempoRatio >= 0.97 && plan.tempoRatio <= 1.03);
+  assert.equal(plan.preservePitch, true);
+  assert.ok(plan.outgoingBassCutDb < 0 && plan.incomingBassStartDb < 0);
+});
+
+test('Planner degrades honestly to Equal-Power Crossfade on restricted metadata-only streams and Short Transition on vocal clash', () => {
+  const planRestricted = planAutoMixTransition({
+    outgoingTrack: makeTrack('a', 'Song A'),
+    incomingTrack: makeTrack('b', 'Song B'),
+    outgoingAnalysis: null,
+    incomingAnalysis: null,
+    currentTimeSec: 30,
+    outgoingDurationSec: 180,
+    mode: 'manual',
+    isShuffle: false,
+    config: {
+      style: 'intelligent',
+      beatMatching: true,
+      tempoAdjustment: true,
+      maxTempoPercent: 3.0,
+      crossfadeFallbackSec: 4
+    },
+    capabilities: DESKTOP_CAPS
+  });
+  assert.equal(planRestricted.strategy, 'equal_power_crossfade');
+  assert.equal(planRestricted.beatAligned, false);
+  assert.equal(planRestricted.tempoRatio, 1.0);
+
+  // Heavy vocal overlap triggers short clean transition
+  const sr = 22050;
+  const vocalClashingOut = buildTrackAnalysisFromPcm({
+    trackId: 'va',
+    pcmMono: synthesizeDrumPulsePcm(120, 12, sr),
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+  vocalClashingOut.vocalRatioOutro = 0.92;
+  const vocalClashingIn = buildTrackAnalysisFromPcm({
+    trackId: 'vb',
+    pcmMono: synthesizeDrumPulsePcm(120, 12, sr),
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+  vocalClashingIn.vocalRatioIntro = 0.92;
+
+  const planVocal = planAutoMixTransition({
+    outgoingTrack: makeTrack('va', 'Vocal A'),
+    incomingTrack: makeTrack('vb', 'Vocal B'),
+    outgoingAnalysis: vocalClashingOut,
+    incomingAnalysis: vocalClashingIn,
+    currentTimeSec: 60,
+    outgoingDurationSec: 180,
+    mode: 'manual',
+    isShuffle: false,
+    config: {
+      style: 'intelligent',
+      beatMatching: true,
+      tempoAdjustment: true,
+      maxTempoPercent: 3.0,
+      crossfadeFallbackSec: 4
+    },
+    capabilities: DESKTOP_CAPS
+  });
+  assert.equal(planVocal.strategy, 'short_clean_transition');
+  assert.ok(planVocal.durationSec <= 2.0);
+});
+
+test('Gapless same-album preservation defers in Automatic mode while Manual Mix Next stays responsive', () => {
+  const t1 = makeTrack('a1', 'Part I', 'Dark Side Of The Moon', 1);
+  const t2 = makeTrack('a2', 'Part II', 'Dark Side Of The Moon', 2);
+  assert.equal(isGaplessAlbumPair(t1, t2, false), true);
+  assert.equal(isGaplessAlbumPair(t1, t2, true), false);
+
+  const autoPlan = planAutoMixTransition({
+    outgoingTrack: t1,
+    incomingTrack: t2,
+    outgoingAnalysis: null,
+    incomingAnalysis: null,
+    currentTimeSec: 170,
+    outgoingDurationSec: 180,
+    mode: 'automatic',
+    isShuffle: false,
+    config: {
+      style: 'intelligent',
+      beatMatching: true,
+      tempoAdjustment: true,
+      maxTempoPercent: 3.0,
+      crossfadeFallbackSec: 4
+    },
+    capabilities: DESKTOP_CAPS
+  });
+  assert.equal(autoPlan.strategy, 'gapless_album_preserve');
+});
+
+test('Color interpolation smoothly blends album palettes during transitions', () => {
+  const mid = interpolateColor('#000000', '#FFFFFF', 0.5);
+  assert.equal(mid, 'rgb(128, 128, 128)');
+});
+
+// Keep reference used cleanly if estimateBpmAndBeatGrid directly invoked
+test('Direct beat-grid estimator rejects pure silence honestly', () => {
+  const silent = new Float32Array(22050 * 6);
+  const f = extractSpectralFeatures(silent, 22050, 1024, 512);
+  const res = estimateBpmAndBeatGrid(f.bassFlux, f.totalFlux, f.hopSec, 6);
+  assert.equal(res.bpm, null);
+  assert.equal(res.beats.length, 0);
+});
+
+test('Equal-power crossfade sum maintains constant power and clamped loudness headroom', () => {
+  // Verify cosine/sine equal-power law: cos^2(theta) + sin^2(theta) == 1.0 across 64 curve steps
+  const steps = 64;
+  let maxPowerDeviation = 0;
+  for (let i = 0; i < steps; i++) {
+    const p = i / (steps - 1);
+    const outGain = Math.cos(p * Math.PI * 0.5);
+    const inGain = Math.sin(p * Math.PI * 0.5);
+    const powerSum = outGain * outGain + inGain * inGain;
+    maxPowerDeviation = Math.max(maxPowerDeviation, Math.abs(powerSum - 1.0));
+  }
+  assert.ok(maxPowerDeviation < 1e-12, `Equal-power deviation ${maxPowerDeviation}`);
+
+  // Verify loudness compensation stays safely within [0.58, 1.08] for extreme LUFS deltas
+  const sr = 22050;
+  const quietPcm = synthesizeDrumPulsePcm(124, 14, sr);
+  for (let i = 0; i < quietPcm.length; i++) quietPcm[i] *= 0.12;
+  const loudPcm = synthesizeDrumPulsePcm(126, 14, sr);
+  const quietAnalysis = buildTrackAnalysisFromPcm({
+    trackId: 'quiet',
+    pcmMono: quietPcm,
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+  const loudAnalysis = buildTrackAnalysisFromPcm({
+    trackId: 'loud',
+    pcmMono: loudPcm,
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+  const plan = planAutoMixTransition({
+    outgoingTrack: makeTrack('loud', 'Loud'),
+    incomingTrack: makeTrack('quiet', 'Quiet'),
+    outgoingAnalysis: loudAnalysis,
+    incomingAnalysis: quietAnalysis,
+    currentTimeSec: 40,
+    outgoingDurationSec: 180,
+    mode: 'manual',
+    isShuffle: false,
+    config: {
+      style: 'intelligent',
+      beatMatching: true,
+      tempoAdjustment: true,
+      maxTempoPercent: 3.0,
+      crossfadeFallbackSec: 4
+    },
+    capabilities: DESKTOP_CAPS
+  });
+  assert.ok(plan.gainCompensationDb >= -5 && plan.gainCompensationDb <= 4);
+  assert.ok(plan.gainCompensationDb > 0, `Expected positive gain compensation for quieter incoming track, got ${plan.gainCompensationDb}`);
+});

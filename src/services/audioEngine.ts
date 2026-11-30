@@ -15,6 +15,7 @@ import {
   type AudioQualityProfile
 } from './audioSettingsStorage';
 import { getVerifiedCanonicalCover, fetchItunesCover, isSuspectArtworkUrl } from '../utils/artwork';
+import type { AutoMixPlan, TransitionStyle } from './automix/autoMixTypes';
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -37,6 +38,8 @@ export class AudioEngine {
   private static sourceNodeB: MediaElementAudioSourceNode | null = null;
   private static gainA: GainNode | null = null;
   private static gainB: GainNode | null = null;
+  private static mixEqA: BiquadFilterNode | null = null;
+  private static mixEqB: BiquadFilterNode | null = null;
   private static clarityFilters: BiquadFilterNode[] = [];
   private static eqFilters: BiquadFilterNode[] = [];
   private static compressorNode: DynamicsCompressorNode | null = null;
@@ -60,6 +63,10 @@ export class AudioEngine {
   private static crossfadeSeconds = AudioEngine.initialPersisted.crossfadeSeconds;
   private static isGapless = AudioEngine.initialPersisted.isGapless;
   private static isAutomix = AudioEngine.initialPersisted.isAutomix;
+  private static automixStyle: TransitionStyle = AudioEngine.initialPersisted.automixStyle;
+  private static automixBeatMatch = AudioEngine.initialPersisted.automixBeatMatch;
+  private static automixTempoAdjust = AudioEngine.initialPersisted.automixTempoAdjust;
+  private static automixCrossfadeFallback = AudioEngine.initialPersisted.automixCrossfadeFallback;
   private static isNormalized = AudioEngine.initialPersisted.isNormalized;
   private static isHiFiMode = AudioEngine.initialPersisted.isHiFiMode;
   private static isStudioClarity = AudioEngine.initialPersisted.isStudioClarity;
@@ -409,14 +416,26 @@ export class AudioEngine {
       this.sourceNodeA = this.ctx.createMediaElementSource(this.audioA);
       this.sourceNodeB = this.ctx.createMediaElementSource(this.audioB);
 
-      // Dual deck crossfade gain nodes
+      // Dual deck crossfade gain nodes + independent low-shelf bass-swap EQ filters for AutoMix
       this.gainA = this.ctx.createGain();
       this.gainB = this.ctx.createGain();
       this.gainA.gain.value = 1.0;
       this.gainB.gain.value = 0.0;
 
+      this.mixEqA = this.ctx.createBiquadFilter();
+      this.mixEqA.type = 'lowshelf';
+      this.mixEqA.frequency.value = 115;
+      this.mixEqA.gain.value = 0;
+
+      this.mixEqB = this.ctx.createBiquadFilter();
+      this.mixEqB.type = 'lowshelf';
+      this.mixEqB.frequency.value = 115;
+      this.mixEqB.gain.value = 0;
+
       this.sourceNodeA.connect(this.gainA);
       this.sourceNodeB.connect(this.gainB);
+      this.gainA.connect(this.mixEqA);
+      this.gainB.connect(this.mixEqB);
 
       // 1a. Studio Clarity Mastering Stage (Spotify-Premium warm sub-bass, vocal presence & silky air)
       const clarityLow = this.ctx.createBiquadFilter();
@@ -455,9 +474,9 @@ export class AudioEngine {
         return filter;
       });
 
-      // Connect both deck gains into Studio Clarity -> 10-Band EQ
-      this.gainA.connect(clarityLow);
-      this.gainB.connect(clarityLow);
+      // Connect both deck transition EQs into Studio Clarity -> 10-Band EQ
+      this.mixEqA.connect(clarityLow);
+      this.mixEqB.connect(clarityLow);
       clarityHigh.connect(this.eqFilters[0]);
 
       for (let i = 0; i < this.eqFilters.length - 1; i++) {
@@ -615,6 +634,12 @@ export class AudioEngine {
       this.gainB.gain.cancelScheduledValues(this.ctx.currentTime);
       this.gainA.gain.setValueAtTime(this.activeDeck === 'A' ? 1.0 : 0.0, this.ctx.currentTime);
       this.gainB.gain.setValueAtTime(this.activeDeck === 'B' ? 1.0 : 0.0, this.ctx.currentTime);
+    }
+    if (this.mixEqA && this.mixEqB && this.ctx) {
+      this.mixEqA.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.mixEqB.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.mixEqA.gain.setValueAtTime(0, this.ctx.currentTime);
+      this.mixEqB.gain.setValueAtTime(0, this.ctx.currentTime);
     }
     if (!isNativeAndroid() && this.audio) {
       this.audio.volume = this.userVolume;
@@ -1574,6 +1599,8 @@ export class AudioEngine {
 
   private static checkCrossfade(currentTime: number, duration: number): void {
     if (isNativeAndroid()) return;
+    // Intelligent AutoMix owns automatic end-of-track transitions when enabled
+    if (this.isAutomix) return;
     if (this.crossfadeSeconds <= 0 || !duration || duration < 15 || this.isCrossfading) return;
     if (this.repeatMode === 'one' || this.sleepTimerMode === 'end_of_track') return;
 
@@ -2064,6 +2091,42 @@ export class AudioEngine {
     return this.isAutomix;
   }
 
+  static setAutomixStyle(style: TransitionStyle): void {
+    this.automixStyle = style;
+    savePersistedAudioSettings({ automixStyle: style });
+  }
+
+  static getAutomixStyle(): TransitionStyle {
+    return this.automixStyle;
+  }
+
+  static setAutomixBeatMatch(enabled: boolean): void {
+    this.automixBeatMatch = enabled;
+    savePersistedAudioSettings({ automixBeatMatch: enabled });
+  }
+
+  static getAutomixBeatMatch(): boolean {
+    return this.automixBeatMatch;
+  }
+
+  static setAutomixTempoAdjust(enabled: boolean): void {
+    this.automixTempoAdjust = enabled;
+    savePersistedAudioSettings({ automixTempoAdjust: enabled });
+  }
+
+  static getAutomixTempoAdjust(): boolean {
+    return this.automixTempoAdjust;
+  }
+
+  static setAutomixCrossfadeFallback(enabled: boolean): void {
+    this.automixCrossfadeFallback = enabled;
+    savePersistedAudioSettings({ automixCrossfadeFallback: enabled });
+  }
+
+  static getAutomixCrossfadeFallback(): boolean {
+    return this.automixCrossfadeFallback;
+  }
+
   static setNormalisation(enabled: boolean): void {
     this.isNormalized = enabled;
     if (this.compressorNode) {
@@ -2436,5 +2499,419 @@ export class AudioEngine {
         });
       }
     } catch (_) {}
+  }
+
+  // ==========================================
+  // LUMEN AUTOMIX ENGINE INTEGRATION
+  // ==========================================
+  private static activeAutoMixProgressTimer: ReturnType<typeof setInterval> | null = null;
+  private static activeAutoMixCleanup: (() => void) | null = null;
+
+  static isShuffleEnabled(): boolean {
+    return this.isShuffle;
+  }
+
+  static hasWebAudioGraph(): boolean {
+    return Boolean(this.ctx && this.gainA && this.gainB && this.mixEqA && this.mixEqB);
+  }
+
+  static getActivePositionAndDuration(): { positionSec: number; durationSec: number } {
+    if (isNativeAndroid()) {
+      return {
+        positionSec: this.nativeCurrentPositionSec || 0,
+        durationSec:
+          this.nativeDurationSec ||
+          this.currentTrack?.actualMediaDuration ||
+          this.currentTrack?.duration ||
+          0
+      };
+    }
+    return {
+      positionSec: this.audio?.currentTime || 0,
+      durationSec:
+        (this.audio?.duration && !isNaN(this.audio.duration) ? this.audio.duration : 0) ||
+        this.currentTrack?.actualMediaDuration ||
+        this.currentTrack?.duration ||
+        0
+    };
+  }
+
+  static async resolveTrackStreamForAutoMix(track: Track): Promise<ResolvedPlayback | null> {
+    if (!track) return null;
+    if (track.streamUrl && !track.streamUrl.startsWith('/api/search') && !track.streamUrl.includes('apple.com')) {
+      return {
+        streamUrl: track.streamUrl,
+        duration: track.actualMediaDuration || track.duration || 180,
+        playbackType: track.playbackType || 'full-stream',
+        isExplicitPreview: Boolean(track.isExplicitPreview),
+        providerName: 'Cached'
+      };
+    }
+    try {
+      const res = await PlaybackResolver.resolvePlayback(track);
+      if (res?.streamUrl) {
+        let finalUrl = res.streamUrl;
+        if (!track.isExplicitPreview && finalUrl.includes('apple.com')) {
+          const t = encodeURIComponent(track.title || '');
+          const a = encodeURIComponent(track.artist || '');
+          const d = track.duration > 0 ? `&duration=${Math.round(track.duration)}` : '';
+          finalUrl = ApiClient.resolveUrl(`/api/stream/resolve?title=${t}&artist=${a}${d}`);
+        }
+        track.streamUrl = finalUrl;
+        track.playbackType = res.playbackType;
+        track.actualMediaDuration = res.duration;
+        return { ...res, streamUrl: finalUrl };
+      }
+    } catch {
+      // Fallback safely
+    }
+    return null;
+  }
+
+  static sampleLiveTimeDomainBuffer(samplesTarget = 4096): Promise<{ samples: Float32Array; sampleRate: number } | null> {
+    if (!this.analyserNode || !this.ctx || isNativeAndroid()) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      const sampleRate = this.ctx!.sampleRate || 44100;
+      const chunkLen = this.analyserNode!.fftSize;
+      const floatBuf = new Float32Array(chunkLen);
+      const collected = new Float32Array(samplesTarget);
+      let written = 0;
+
+      const timer = setInterval(() => {
+        if (!this.analyserNode || written >= samplesTarget) {
+          clearInterval(timer);
+          resolve(written >= 1024 ? { samples: collected.subarray(0, written), sampleRate } : null);
+          return;
+        }
+        try {
+          if (typeof this.analyserNode.getFloatTimeDomainData === 'function') {
+            this.analyserNode.getFloatTimeDomainData(floatBuf);
+          } else {
+            const u8 = new Uint8Array(chunkLen);
+            this.analyserNode.getByteTimeDomainData(u8);
+            for (let i = 0; i < chunkLen; i++) floatBuf[i] = (u8[i] - 128) / 128;
+          }
+          const take = Math.min(chunkLen, samplesTarget - written);
+          collected.set(floatBuf.subarray(0, take), written);
+          written += take;
+        } catch {
+          clearInterval(timer);
+          resolve(null);
+        }
+      }, 22);
+
+      setTimeout(() => {
+        clearInterval(timer);
+        resolve(written >= 1024 ? { samples: collected.subarray(0, written), sampleRate } : null);
+      }, 520);
+    });
+  }
+
+  /**
+   * Advances queue state cleanly once when committing to the incoming track,
+   * supporting Priority Queue, Shuffle/Normal Context Queue, Repeat All, and Autoplay.
+   */
+  static commitAutoMixQueueAdvance(expectedTrackId: string): { track: Track; source: 'user' | 'autoplay' } | null {
+    if (this.priorityQueue.length > 0 && this.priorityQueue[0].id === expectedTrackId) {
+      const nextTrack = this.priorityQueue.shift()!;
+      return { track: nextTrack, source: 'user' };
+    }
+    if (this.queue.length > 0) {
+      const nextIdx = this.queueIndex + 1;
+      if (nextIdx < this.queue.length && this.queue[nextIdx]?.id === expectedTrackId) {
+        this.queueIndex = nextIdx;
+        return { track: this.queue[nextIdx], source: 'user' };
+      }
+      if (this.isShuffle) {
+        const idx = this.queue.findIndex((t, i) => i !== this.queueIndex && t.id === expectedTrackId);
+        if (idx !== -1) {
+          this.queueIndex = idx;
+          return { track: this.queue[idx], source: 'user' };
+        }
+      }
+      if (this.repeatMode === 'all' && this.queue[0]?.id === expectedTrackId) {
+        this.queueIndex = 0;
+        return { track: this.queue[0], source: 'user' };
+      }
+    }
+    if (AutoplayService.isEnabled() && this.autoplayQueue.length > 0 && this.autoplayQueue[0].track.id === expectedTrackId) {
+      const nextAuto = this.autoplayQueue.shift()!;
+      return { track: nextAuto.track, source: 'autoplay' };
+    }
+    // Generic fallback search if expected track sits in queue index
+    const anyIdx = this.queue.findIndex((t) => t.id === expectedTrackId);
+    if (anyIdx !== -1) {
+      this.queueIndex = anyIdx;
+      return { track: this.queue[anyIdx], source: 'user' };
+    }
+    return null;
+  }
+
+  static cancelDesktopAutoMixTransition(): void {
+    if (this.activeAutoMixProgressTimer) {
+      clearInterval(this.activeAutoMixProgressTimer);
+      this.activeAutoMixProgressTimer = null;
+    }
+    if (this.activeAutoMixCleanup) {
+      try {
+        this.activeAutoMixCleanup();
+      } catch {
+        // ignore
+      }
+      this.activeAutoMixCleanup = null;
+    }
+    this.cancelActiveCrossfade();
+  }
+
+  /**
+   * Executes a sample-accurate Web Audio dual-deck equal-power + EQ-swap transition on Desktop.
+   */
+  static async executeDesktopAutoMixTransition(params: {
+    incomingTrack: Track;
+    resolvedUrl: string;
+    plan: AutoMixPlan;
+    onProgress: (progress: number) => void;
+    onMetadataHandoff: (incoming: Track) => void;
+    onComplete: () => void;
+    onCancelOrError: (reason?: string) => void;
+  }): Promise<void> {
+    this.init();
+    this.setupAudioContext();
+    this.cancelDesktopAutoMixTransition();
+
+    const { incomingTrack, resolvedUrl, plan, onProgress, onMetadataHandoff, onComplete, onCancelOrError } = params;
+    const gen = this.playGenerationId;
+
+    const outgoingDeckId = this.activeDeck;
+    const incomingDeckId: 'A' | 'B' = outgoingDeckId === 'A' ? 'B' : 'A';
+    const outgoingAudio = outgoingDeckId === 'A' ? this.audioA : this.audioB;
+    const incomingAudio = incomingDeckId === 'A' ? this.audioA : this.audioB;
+    const outgoingGain = outgoingDeckId === 'A' ? this.gainA : this.gainB;
+    const incomingGain = incomingDeckId === 'A' ? this.gainA : this.gainB;
+    const outgoingMixEq = outgoingDeckId === 'A' ? this.mixEqA : this.mixEqB;
+    const incomingMixEq = incomingDeckId === 'A' ? this.mixEqA : this.mixEqB;
+
+    const fullIncomingUrl = resolveApiUrl(resolvedUrl);
+    if (incomingAudio.src !== fullIncomingUrl) {
+      incomingAudio.src = fullIncomingUrl;
+    }
+    incomingAudio.preload = 'auto';
+    incomingAudio.playbackRate = plan.preservePitch ? plan.tempoRatio : 1.0;
+    incomingAudio.defaultPlaybackRate = 1.0;
+    (incomingAudio as any).preservesPitch = plan.preservePitch;
+    (incomingAudio as any).mozPreservesPitch = plan.preservePitch;
+    (incomingAudio as any).webkitPreservesPitch = plan.preservePitch;
+
+    try {
+      incomingAudio.currentTime = Math.max(0, plan.incomingEntrySec || 0);
+    } catch {
+      // Wait for metadata before seeking
+    }
+
+    // Wait briefly until incoming deck buffers enough audio to start seamlessly
+    await new Promise<void>((resolve) => {
+      if (incomingAudio.readyState >= 3) {
+        if (plan.incomingEntrySec > 0 && Math.abs(incomingAudio.currentTime - plan.incomingEntrySec) > 0.5) {
+          try { incomingAudio.currentTime = plan.incomingEntrySec; } catch (_) {}
+        }
+        resolve();
+        return;
+      }
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        incomingAudio.removeEventListener('canplay', done);
+        incomingAudio.removeEventListener('loadeddata', done);
+        if (plan.incomingEntrySec > 0 && Math.abs(incomingAudio.currentTime - plan.incomingEntrySec) > 0.5) {
+          try { incomingAudio.currentTime = plan.incomingEntrySec; } catch (_) {}
+        }
+        resolve();
+      };
+      incomingAudio.addEventListener('canplay', done);
+      incomingAudio.addEventListener('loadeddata', done);
+      setTimeout(done, 2200);
+    });
+
+    if (gen !== this.playGenerationId) {
+      onCancelOrError('Superseded by newer track action');
+      return;
+    }
+
+    const fadeSec = Math.max(0.8, plan.durationSec);
+    const gainLinearTrim = Math.min(1.18, Math.max(0.56, Math.pow(10, plan.gainCompensationDb / 20)));
+    let cancelled = false;
+    let handedOffMetadata = false;
+
+    this.isCrossfading = true;
+
+    this.activeAutoMixCleanup = () => {
+      cancelled = true;
+      try {
+        incomingAudio.playbackRate = 1.0;
+      } catch (_) {}
+      if (this.ctx && outgoingGain && incomingGain) {
+        const now = this.ctx.currentTime;
+        outgoingGain.gain.cancelScheduledValues(now);
+        incomingGain.gain.cancelScheduledValues(now);
+        outgoingGain.gain.setValueAtTime(this.activeDeck === outgoingDeckId ? 1.0 : 0.0, now);
+        incomingGain.gain.setValueAtTime(this.activeDeck === incomingDeckId ? 1.0 : 0.0, now);
+        if (outgoingMixEq && incomingMixEq) {
+          outgoingMixEq.gain.cancelScheduledValues(now);
+          incomingMixEq.gain.cancelScheduledValues(now);
+          outgoingMixEq.gain.setValueAtTime(0, now);
+          incomingMixEq.gain.setValueAtTime(0, now);
+        }
+      }
+    };
+
+    if (this.ctx && outgoingGain && incomingGain) {
+      if (this.ctx.state === 'suspended') {
+        await this.ctx.resume().catch(() => {});
+      }
+      const steps = 64;
+      const outCurve = new Float32Array(steps);
+      const inCurve = new Float32Array(steps);
+      for (let i = 0; i < steps; i++) {
+        const u = i / (steps - 1);
+        // True equal-power curve with mild peak protection at midpoint overlap
+        outCurve[i] = Math.cos(u * Math.PI * 0.5);
+        inCurve[i] = Math.sin(u * Math.PI * 0.5) * gainLinearTrim;
+      }
+
+      const startAudioTime = this.ctx.currentTime + 0.03;
+      outgoingGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      outgoingGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+      outgoingGain.gain.setValueCurveAtTime(outCurve, startAudioTime, fadeSec);
+
+      incomingGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      incomingGain.gain.setValueAtTime(0.0, this.ctx.currentTime);
+      incomingGain.gain.setValueCurveAtTime(inCurve, startAudioTime, fadeSec);
+
+      if (outgoingMixEq && incomingMixEq) {
+        outgoingMixEq.gain.cancelScheduledValues(this.ctx.currentTime);
+        outgoingMixEq.gain.setValueAtTime(0, this.ctx.currentTime);
+        outgoingMixEq.gain.linearRampToValueAtTime(plan.outgoingBassCutDb, startAudioTime + fadeSec * 0.65);
+
+        incomingMixEq.gain.cancelScheduledValues(this.ctx.currentTime);
+        incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, this.ctx.currentTime);
+        incomingMixEq.gain.linearRampToValueAtTime(0, startAudioTime + fadeSec * 0.85);
+      }
+      incomingAudio.volume = this.userVolume;
+    } else {
+      incomingAudio.volume = 0.01;
+    }
+
+    try {
+      await incomingAudio.play();
+    } catch (err: any) {
+      this.cancelDesktopAutoMixTransition();
+      onCancelOrError(err?.message || 'Incoming deck playback failed');
+      return;
+    }
+
+    if (cancelled || gen !== this.playGenerationId) {
+      try { incomingAudio.pause(); } catch (_) {}
+      onCancelOrError('Transition cancelled');
+      return;
+    }
+
+    const startMs = Date.now();
+    const totalMs = fadeSec * 1000;
+
+    this.activeAutoMixProgressTimer = setInterval(() => {
+      if (cancelled || gen !== this.playGenerationId) {
+        this.cancelDesktopAutoMixTransition();
+        return;
+      }
+      const p = Math.min(1, (Date.now() - startMs) / totalMs);
+      onProgress(p);
+
+      // HTML5 fallback volume curve if Web Audio context is unavailable
+      if (!this.ctx || !outgoingGain || !incomingGain) {
+        const baseVol = this.userVolume;
+        outgoingAudio.volume = Math.max(0, Math.min(1, Math.cos(p * Math.PI * 0.5) * baseVol));
+        incomingAudio.volume = Math.max(0, Math.min(1, Math.sin(p * Math.PI * 0.5) * baseVol * gainLinearTrim));
+      }
+
+      // Gently glide matched playbackRate back toward natural 1.000x during final 40% of blend
+      if (plan.tempoRatio !== 1.0 && p >= 0.6) {
+        const relax = (p - 0.6) / 0.4;
+        incomingAudio.playbackRate = plan.tempoRatio + (1.0 - plan.tempoRatio) * relax;
+      }
+
+      // Commit track metadata & deck ownership at the musical midpoint (~45%)
+      if (!handedOffMetadata && p >= 0.45) {
+        handedOffMetadata = true;
+        this.finishTrackTelemetry(this.currentTrack, 'completed');
+        const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
+        this.activeDeck = incomingDeckId;
+        this.audio = incomingAudio;
+        this.currentTrack = committed?.track || incomingTrack;
+        this.currentTrackSource = committed?.source || 'user';
+        this.currentTrackAccumulatedSeconds = 0;
+        this.currentTrackLogged = false;
+        this.lastPlayTime = Date.now();
+        this.prebufferedTrackId = null;
+
+        this.setupMediaSession(this.currentTrack);
+        this.notifyTrackChange(this.currentTrack);
+        this.notifyPlayStateChange(true);
+        this.notifyQueueChange();
+        this.saveQueueToStorage();
+        onMetadataHandoff(this.currentTrack);
+      }
+
+      if (p >= 1) {
+        if (this.activeAutoMixProgressTimer) {
+          clearInterval(this.activeAutoMixProgressTimer);
+          this.activeAutoMixProgressTimer = null;
+        }
+        try {
+          outgoingAudio.pause();
+          outgoingAudio.currentTime = 0;
+          outgoingAudio.playbackRate = 1.0;
+          outgoingAudio.volume = this.userVolume;
+          incomingAudio.playbackRate = 1.0;
+        } catch (_) {}
+
+        if (this.ctx && outgoingGain && incomingGain) {
+          const now = this.ctx.currentTime;
+          outgoingGain.gain.cancelScheduledValues(now);
+          outgoingGain.gain.setValueAtTime(0.0, now);
+          incomingGain.gain.cancelScheduledValues(now);
+          incomingGain.gain.setValueAtTime(1.0, now);
+          if (outgoingMixEq && incomingMixEq) {
+            outgoingMixEq.gain.setValueAtTime(0, now);
+            incomingMixEq.gain.setValueAtTime(0, now);
+          }
+        }
+        this.activeAutoMixCleanup = null;
+        this.isCrossfading = false;
+        onComplete();
+      }
+    }, 35);
+  }
+
+  /**
+   * Synchronizes frontend state & queue cleanly when Android native ExoPlayer executes an AutoMix transition.
+   */
+  static handleNativeAutoMixCompleted(incomingTrack: Track): void {
+    if (!this.currentTrack || this.currentTrack.id !== incomingTrack.id) {
+      this.finishTrackTelemetry(this.currentTrack, 'completed');
+      const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
+      this.currentTrack = committed?.track || incomingTrack;
+      this.currentTrackSource = committed?.source || 'user';
+      this.currentTrackAccumulatedSeconds = 0;
+      this.currentTrackLogged = false;
+      this.nativeCurrentPositionSec = 0;
+      this.nativeIsPlaying = true;
+      this.saveQueueToStorage();
+      this.notifyTrackChange(this.currentTrack);
+      this.notifyPlayStateChange(true);
+      this.queueListeners.forEach(cb => cb());
+    }
   }
 }

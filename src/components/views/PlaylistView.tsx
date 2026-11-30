@@ -60,6 +60,7 @@ import { extractDominantColor, toAccessibleAccentColor, withAlpha } from '../../
 import { useDeviceMode } from '../../hooks/useDeviceMode';
 import { isTvEnvironment } from '../../hooks/useTvMode';
 import { SongRatingWidget } from './SongRatingWidget';
+import { MixNextButton } from '../common/MixNextButton';
 import { ImportPlaylistModal } from './ImportPlaylistModal';
 import { PlaylistCarouselModal } from './PlaylistCarouselModal';
 import { AlbumModal } from './AlbumModal';
@@ -4250,6 +4251,12 @@ export const PlaylistView: React.FC<Props> = ({
                       <span>{currentTrack.album}</span>
                     </button>
                   )}
+
+                  {/* Compact Rate + Mix Next Utility Pill Pair */}
+                  <div className="flex items-center justify-center gap-2 mt-2.5">
+                    <SongRatingWidget track={currentTrack} dominantColor={activeSongColor} compact />
+                    <MixNextButton dominantColor={activeSongColor} compact showLabel />
+                  </div>
 
                   {/* Scrubber Progress Bar */}
                   <div className="w-full flex items-center gap-2 font-mono text-[10px] text-white/50 my-3">

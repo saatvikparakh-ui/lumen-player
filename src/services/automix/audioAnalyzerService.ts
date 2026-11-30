@@ -1,0 +1,251 @@
+import type { Track } from '../../types/music';
+import { resolveApiUrl } from '../apiConfig';
+import { LumenAudio, isNativeAndroid } from '../nativeAudioBridge';
+import {
+  AUTOMIX_ANALYSIS_VERSION,
+  buildTrackAnalysisFromPcm,
+  extractSpectralFeatures,
+  estimateBpmAndBeatGrid
+} from './audioDspAnalyzerLogic';
+import type { TrackAnalysis } from './autoMixTypes';
+
+const CACHE_STORAGE_KEY = 'lumen_automix_analysis_cache_v1';
+const MAX_CACHED_ENTRIES = 120;
+const MAX_CONCURRENT_ANALYSES = 2;
+
+class AudioAnalyzerServiceClass {
+  private memoryCache = new Map<string, TrackAnalysis>();
+  private inFlight = new Map<string, Promise<TrackAnalysis>>();
+  private activeCount = 0;
+  private decodeCtx: AudioContext | null = null;
+  private cacheLoaded = false;
+
+  private ensureCacheLoaded(): void {
+    if (this.cacheLoaded) return;
+    this.cacheLoaded = true;
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+      if (!raw) return;
+      const entries = JSON.parse(raw) as TrackAnalysis[];
+      if (Array.isArray(entries)) {
+        for (const item of entries) {
+          if (item?.trackId && item.analysisVersion === AUTOMIX_ANALYSIS_VERSION) {
+            this.memoryCache.set(item.trackId, item);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt storage
+    }
+  }
+
+  private persistCache(): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const ordered = Array.from(this.memoryCache.values())
+        .sort((a, b) => b.analyzedAt - a.analyzedAt)
+        .slice(0, MAX_CACHED_ENTRIES);
+      localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(ordered));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  getCachedAnalysis(trackId: string): TrackAnalysis | null {
+    this.ensureCacheLoaded();
+    return this.memoryCache.get(trackId) ?? null;
+  }
+
+  private saveAnalysis(result: TrackAnalysis): TrackAnalysis {
+    this.ensureCacheLoaded();
+    this.memoryCache.set(result.trackId, result);
+    if (this.memoryCache.size > MAX_CACHED_ENTRIES + 20) {
+      const oldestKey = this.memoryCache.keys().next().value;
+      if (oldestKey) this.memoryCache.delete(oldestKey);
+    }
+    this.persistCache();
+    return result;
+  }
+
+  /**
+   * Builds a lightweight live-telemetry analysis from an active Web Audio AnalyserNode or PCM time-domain buffer.
+   */
+  analyzeLiveTimeDomainSnapshot(
+    track: Track,
+    timeDomainSamples: Float32Array,
+    sampleRate: number,
+    durationSec: number
+  ): TrackAnalysis {
+    if (timeDomainSamples.length >= 4096) {
+      return buildTrackAnalysisFromPcm({
+        trackId: track.id,
+        pcmMono: timeDomainSamples,
+        sampleRate,
+        knownDurationSec: durationSec || track.actualMediaDuration || track.duration || 180,
+        capability: 'live_realtime'
+      });
+    }
+    return this.createNeutralMetadataFallback(track, durationSec);
+  }
+
+  createNeutralMetadataFallback(track: Track, durationSec?: number): TrackAnalysis {
+    const dur = durationSec || track.actualMediaDuration || track.duration || 180;
+    return {
+      trackId: track.id,
+      analysisVersion: AUTOMIX_ANALYSIS_VERSION,
+      durationSec: dur,
+      bpm: null,
+      tempoConfidence: 0,
+      beats: [],
+      downbeats: [],
+      phrases: [{ timeSec: Math.max(0, dur - 18), label: 'outro_start', confidence: 0.3 }],
+      key: null,
+      vocalRatioIntro: 0.35,
+      vocalRatioOutro: 0.35,
+      loudnessLufs: -14,
+      peakLinear: 0.85,
+      introEndSec: Math.min(10, dur * 0.08),
+      outroStartSec: Math.max(0, dur - 18),
+      silenceStartSec: 0,
+      silenceEndSec: dur,
+      energyIntro: 0.5,
+      energyOutro: 0.45,
+      capability: 'metadata_only',
+      analyzedAt: Date.now()
+    };
+  }
+
+  /**
+   * Analyzes permitted track audio using bounded range fetches or native Android PCM extraction.
+   * Never retains full audio files in storage and gracefully returns a safe neutral profile if restricted.
+   */
+  async analyzeTrack(
+    track: Track,
+    options: { resolvedStreamUrl?: string; durationSec?: number; timeoutMs?: number } = {}
+  ): Promise<TrackAnalysis> {
+    if (!track?.id) {
+      throw new Error('Track ID required for AutoMix analysis');
+    }
+    const existing = this.getCachedAnalysis(track.id);
+    if (existing && (existing.capability !== 'metadata_only' || !options.resolvedStreamUrl)) {
+      return existing;
+    }
+
+    const active = this.inFlight.get(track.id);
+    if (active) return active;
+
+    if (this.activeCount >= MAX_CONCURRENT_ANALYSES) {
+      return existing || this.createNeutralMetadataFallback(track, options.durationSec);
+    }
+
+    const promise = (async () => {
+      this.activeCount++;
+      try {
+        const streamUrl = options.resolvedStreamUrl || track.streamUrl || '';
+        const knownDur = options.durationSec || track.actualMediaDuration || track.duration || 180;
+
+        if (!streamUrl || streamUrl.startsWith('/api/search')) {
+          return this.createNeutralMetadataFallback(track, knownDur);
+        }
+
+        const fullUrl = resolveApiUrl(streamUrl);
+
+        if (isNativeAndroid()) {
+          try {
+            const nativeRes = await Promise.race([
+              LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 20 }),
+              new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2800))
+            ]);
+            if (nativeRes && Array.isArray(nativeRes.samples) && nativeRes.samples.length >= 8192) {
+              const pcm = new Float32Array(nativeRes.samples);
+              const analysis = buildTrackAnalysisFromPcm({
+                trackId: track.id,
+                pcmMono: pcm,
+                sampleRate: nativeRes.sampleRate || 11025,
+                knownDurationSec: knownDur,
+                capability: 'partial_stream'
+              });
+              return this.saveAnalysis(analysis);
+            }
+          } catch {
+            // Restricted or slow native stream -> fall back cleanly
+          }
+          return this.createNeutralMetadataFallback(track, knownDur);
+        }
+
+        // Desktop / Web: bounded Range fetch (~720 KB intro window) decoded through Web Audio API
+        if (typeof window !== 'undefined' && typeof AudioContext !== 'undefined') {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 2600);
+          try {
+            const isLocalOrBlob =
+              fullUrl.startsWith('blob:') ||
+              fullUrl.startsWith('file://') ||
+              fullUrl.includes('127.0.0.1') ||
+              fullUrl.includes('localhost');
+
+            const res = await fetch(fullUrl, {
+              method: 'GET',
+              headers: isLocalOrBlob ? undefined : { Range: 'bytes=0-737279' },
+              mode: 'cors',
+              signal: controller.signal
+            });
+            clearTimeout(timer);
+
+            if (res.ok || res.status === 206) {
+              const buf = await res.arrayBuffer();
+              if (buf.byteLength >= 16384 && buf.byteLength <= 18 * 1024 * 1024) {
+                if (!this.decodeCtx || this.decodeCtx.state === 'closed') {
+                  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+                  this.decodeCtx = new Ctx();
+                }
+                const decoded = await this.decodeCtx.decodeAudioData(buf);
+                const maxSamples = Math.min(decoded.length, Math.round(decoded.sampleRate * 28));
+                const mono = new Float32Array(maxSamples);
+                const channels = Math.min(2, decoded.numberOfChannels);
+                for (let ch = 0; ch < channels; ch++) {
+                  const data = decoded.getChannelData(ch);
+                  const inv = 1 / channels;
+                  for (let i = 0; i < maxSamples; i++) {
+                    mono[i] += data[i] * inv;
+                  }
+                }
+                const capability = isLocalOrBlob && decoded.duration >= knownDur * 0.85 ? 'full_pcm' : 'partial_stream';
+                const analysis = buildTrackAnalysisFromPcm({
+                  trackId: track.id,
+                  pcmMono: mono,
+                  sampleRate: decoded.sampleRate,
+                  knownDurationSec: knownDur || decoded.duration,
+                  capability
+                });
+                return this.saveAnalysis(analysis);
+              }
+            }
+          } catch {
+            clearTimeout(timer);
+            // CORS-restricted remote host or slow stream -> fallback cleanly
+          }
+        }
+
+        return this.createNeutralMetadataFallback(track, knownDur);
+      } finally {
+        this.activeCount = Math.max(0, this.activeCount - 1);
+        this.inFlight.delete(track.id);
+      }
+    })();
+
+    this.inFlight.set(track.id, promise);
+    return promise;
+  }
+
+  /**
+   * Computes quick instantaneous beat period from a short mono PCM slice for real-time phase alignment.
+   */
+  quickEstimateTempo(pcmMono: Float32Array, sampleRate: number, durationSec: number) {
+    const feat = extractSpectralFeatures(pcmMono, sampleRate, 1024, 512);
+    return estimateBpmAndBeatGrid(feat.bassFlux, feat.totalFlux, feat.hopSec, durationSec);
+  }
+}
+
+export const AudioAnalyzerService = new AudioAnalyzerServiceClass();

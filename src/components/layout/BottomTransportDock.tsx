@@ -17,6 +17,7 @@ import { AudioEngine } from '../../services/audioEngine';
 import { LikedService } from '../../services/likedService';
 import { SongRatingWidget } from '../views/SongRatingWidget';
 import { useDeviceMode } from '../../hooks/useDeviceMode';
+import { MixNextButton } from '../common/MixNextButton';
 
 interface Props {
   currentTrack: Track | null;
@@ -163,9 +164,9 @@ export const BottomTransportDock: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Favorite Heart & Song Rating */}
+      {/* Favorite Heart, Song Rating & Mix Next */}
       {currentTrack && (
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             onClick={toggleFavorite}
             className={`p-1.5 rounded-full transition-colors ${
@@ -176,6 +177,7 @@ export const BottomTransportDock: React.FC<Props> = ({
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
           </button>
           <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact />
+          <MixNextButton dominantColor={dominantColor} compact showLabel />
         </div>
       )}
 

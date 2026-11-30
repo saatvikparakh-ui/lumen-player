@@ -467,6 +467,129 @@ public class LumenAudioPlugin extends Plugin {
         notifyListeners("onPrevTrack", new JSObject());
     }
 
+    @PluginMethod
+    public void prepareAutoMixDeck(PluginCall call) {
+        final String trackId = call.getString("trackId", "");
+        final String url = call.getString("url");
+        final String title = call.getString("title", "Unknown Title");
+        final String artist = call.getString("artist", "Unknown Artist");
+        final String album = call.getString("album", "Lumen Hi-Fi");
+        final String artworkUrl = call.getString("artworkUrl", "");
+        final long entryPositionMs = getNumberLong(call, "entryPositionMs", 0L);
+        final float tempoRatio = getNumberFloat(call, "tempoRatio", 1.0f);
+        final boolean preservePitch = Boolean.TRUE.equals(call.getBoolean("preservePitch", true));
+
+        if (url == null || url.isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("prepared", false);
+            call.resolve(ret);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
+            if (service != null) {
+                service.prepareAutoMixDeck(trackId, url, title, artist, album, artworkUrl, entryPositionMs, tempoRatio, preservePitch);
+                JSObject ret = new JSObject();
+                ret.put("prepared", true);
+                call.resolve(ret);
+            } else {
+                JSObject ret = new JSObject();
+                ret.put("prepared", false);
+                call.resolve(ret);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void executeAutoMixTransition(PluginCall call) {
+        final String trackId = call.getString("trackId", "");
+        final String url = call.getString("url");
+        final String title = call.getString("title", "Unknown Title");
+        final String artist = call.getString("artist", "Unknown Artist");
+        final String album = call.getString("album", "Lumen Hi-Fi");
+        final String artworkUrl = call.getString("artworkUrl", "");
+        final long entryPositionMs = getNumberLong(call, "entryPositionMs", 0L);
+        final long durationMs = getNumberLong(call, "durationMs", 4000L);
+        final float tempoRatio = getNumberFloat(call, "tempoRatio", 1.0f);
+        final boolean preservePitch = Boolean.TRUE.equals(call.getBoolean("preservePitch", true));
+        final float gainComp = getNumberFloat(call, "gainCompensationLinear", 1.0f);
+
+        if (url == null || url.isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("started", false);
+            call.resolve(ret);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
+            if (service != null) {
+                service.executeAutoMixTransition(trackId, url, title, artist, album, artworkUrl, entryPositionMs, durationMs, tempoRatio, preservePitch, gainComp);
+                JSObject ret = new JSObject();
+                ret.put("started", true);
+                call.resolve(ret);
+            } else {
+                JSObject ret = new JSObject();
+                ret.put("started", false);
+                call.resolve(ret);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelAutoMixTransition(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
+            if (service != null) {
+                service.cancelAutoMixTransition();
+            }
+            JSObject ret = new JSObject();
+            ret.put("cancelled", true);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void analyzeTrackAudio(PluginCall call) {
+        final String url = call.getString("url");
+        final int maxSeconds = Math.max(8, Math.min(25, (int) getNumberLong(call, "maxSeconds", 18L)));
+        if (url == null || url.isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("sampleRate", 11025);
+            ret.put("samples", new JSArray());
+            call.resolve(ret);
+            return;
+        }
+        new Thread(() -> {
+            LumenAutoMixCoordinator.PcmAnalysisResult pcm =
+                    LumenAutoMixCoordinator.decodeWindowedMonoPcm(getContext(), url, maxSeconds);
+            JSObject ret = new JSObject();
+            JSArray arr = new JSArray();
+            if (pcm != null && pcm.samples != null) {
+                ret.put("sampleRate", pcm.sampleRate);
+                try {
+                    for (float v : pcm.samples) {
+                        arr.put((double) (Math.round(v * 10000.0f) / 10000.0f));
+                    }
+                } catch (Exception ignored) {
+                    // Ignore malformed float serialization
+                }
+            } else {
+                ret.put("sampleRate", 11025);
+            }
+            ret.put("samples", arr);
+            call.resolve(ret);
+        }).start();
+    }
+
+    public void notifyAutoMixEvent(String stage, float progress, String trackId, String message) {
+        JSObject data = new JSObject();
+        data.put("stage", stage);
+        data.put("progress", progress);
+        if (trackId != null) data.put("trackId", trackId);
+        if (message != null) data.put("message", message);
+        notifyListeners("onAutoMixEvent", data);
+    }
+
     public void notifyAudioSpectrum(int bass, int mid, int treble, int left, int right) {
         JSObject data = new JSObject();
         data.put("bass", bass);

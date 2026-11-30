@@ -24,6 +24,7 @@ import { AudioVisualizer } from '../visualizer/AudioVisualizer';
 import { SongRatingWidget } from '../views/SongRatingWidget';
 import { CoverImage } from '../common/CoverImage';
 import { ArtistLinks } from '../common/ArtistLinks';
+import { MixNextButton } from '../common/MixNextButton';
 
 interface Props {
   currentTrack: Track | null;
@@ -183,6 +184,7 @@ export const PlayerBar: React.FC<Props> = ({
             </button>
 
             <SongRatingWidget track={currentTrack} compact />
+            <MixNextButton compact showLabel />
           </>
         ) : (
           <div className="flex items-center gap-3 text-lumen-textDim text-xs">

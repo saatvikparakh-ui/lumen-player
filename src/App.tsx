@@ -12,7 +12,14 @@ import {
   getVerifiedCanonicalCover,
   isSuspectArtworkUrl
 } from './utils/artwork';
-import { extractDominantColor, extractDominantColorSync, DEFAULT_PALETTE } from './services/colorSampler';
+import {
+  extractDominantColor,
+  extractDominantColorSync,
+  DEFAULT_PALETTE,
+  interpolateColor,
+  interpolatePalette
+} from './services/colorSampler';
+import { LumenAutoMixService } from './services/automix/lumenAutoMixService';
 import { PerimeterLedFrame } from './components/layout/PerimeterLedFrame';
 import { useDeviceMode } from './hooks/useDeviceMode';
 import { useTvMode } from './hooks/useTvMode';
@@ -104,6 +111,14 @@ export const App: React.FC = () => {
   const [searchToast, setSearchToast] = useState<string | null>(null);
   const [dominantColor, setDominantColor] = useState('#FF2E93'); // Neon Magenta default
   const [colorPalette, setColorPalette] = useState<[string, string, string, string]>(DEFAULT_PALETTE);
+  const colorPaletteRef = useRef<[string, string, string, string]>(DEFAULT_PALETTE);
+  const [autoMixVisualProgress, setAutoMixVisualProgress] = useState(0);
+  const [autoMixIncomingPalette, setAutoMixIncomingPalette] = useState<[string, string, string, string] | null>(null);
+  const autoMixOutgoingPaletteRef = useRef<[string, string, string, string]>(DEFAULT_PALETTE);
+
+  useEffect(() => {
+    colorPaletteRef.current = colorPalette;
+  }, [colorPalette]);
 
   // Spotify-Style Shareable Profile Follow Invite state
   const [invitedProfile, setInvitedProfile] = useState<any | null>(null);
@@ -307,6 +322,28 @@ export const App: React.FC = () => {
   // Load playlists and personalized recommendations on Mount
   useEffect(() => {
     OtaUpdateService.init().catch(() => {});
+    LumenAutoMixService.init();
+    const unsubAutoMix = LumenAutoMixService.subscribe((mixSnap) => {
+      if (mixSnap.state === 'PREPARING' || mixSnap.state === 'WAITING_FOR_BEAT') {
+        autoMixOutgoingPaletteRef.current = colorPaletteRef.current;
+        if (mixSnap.incomingArtworkUrl) {
+          extractDominantColor(mixSnap.incomingArtworkUrl)
+            .then((sample) => {
+              if (sample?.palette) setAutoMixIncomingPalette(sample.palette);
+            })
+            .catch(() => {});
+        } else if (mixSnap.incomingTrackTitle) {
+          const syncSample = extractDominantColorSync(`${mixSnap.incomingTrackTitle} ${mixSnap.incomingTrackArtist || ''}`);
+          if (syncSample?.palette) setAutoMixIncomingPalette(syncSample.palette);
+        }
+        setAutoMixVisualProgress(0);
+      } else if (mixSnap.state === 'MIXING') {
+        setAutoMixVisualProgress(mixSnap.progress);
+      } else {
+        setAutoMixVisualProgress(0);
+        setAutoMixIncomingPalette(null);
+      }
+    });
     const loadedPlaylists = PlaylistService.getPlaylists();
     setPlaylists(loadedPlaylists);
     if (loadedPlaylists.length > 0) {
@@ -421,6 +458,7 @@ export const App: React.FC = () => {
 
     return () => {
       unsubPlaylists();
+      unsubAutoMix();
     };
   }, []);
 
@@ -1059,6 +1097,20 @@ export const App: React.FC = () => {
     );
   }
 
+  // Smoothly interpolate visual colors & LED edge lighting during an active AutoMix blend
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const isBlendingColors = !prefersReducedMotion && autoMixVisualProgress > 0 && Boolean(autoMixIncomingPalette);
+  const visualColorPalette: [string, string, string, string] = isBlendingColors && autoMixIncomingPalette
+    ? interpolatePalette(autoMixOutgoingPaletteRef.current, autoMixIncomingPalette, autoMixVisualProgress)
+    : colorPalette;
+  const visualDominantColor = isBlendingColors && autoMixIncomingPalette
+    ? interpolateColor(autoMixOutgoingPaletteRef.current[0], autoMixIncomingPalette[0], autoMixVisualProgress)
+    : dominantColor;
+
   return (
     <div className="relative w-screen h-screen bg-[#000000] text-[#F1F4FC] overflow-hidden select-none font-sans">
       {/* Top Frameless Window Drag Gutters for Desktop Electron (never overlap TopDynamicIsland, corner buttons, or window controls) */}
@@ -1133,7 +1185,7 @@ export const App: React.FC = () => {
       {/* Desktop Player sidebars: Playlist-style pure neon bars at left/right edges (Phone renders unified card inside CenterStageView) */}
       {currentView === 'player' && !isPhone && (
         <PerimeterLedFrame
-          palette={colorPalette}
+          palette={visualColorPalette}
           bassScale={bassScale}
           isPlaying={isPlaying}
           spectrumBars={spectrumBars}
@@ -1150,7 +1202,7 @@ export const App: React.FC = () => {
           onOpenAudioLab={() => handleOpenSettings('eq')}
           onSearch={handleSearch}
           currentTrack={currentTrack}
-          dominantColor={dominantColor}
+          dominantColor={visualDominantColor}
           isSearching={isSearching}
           onSelectArtist={(artist) => {
             setSelectedArtistName(artist);
@@ -1296,7 +1348,7 @@ export const App: React.FC = () => {
             isPlaying={isPlaying}
             activeStage={activeStage}
             onToggleStage={() => setActiveStage(prev => prev === 'album' ? 'lyrics' : 'album')}
-            dominantColor={dominantColor}
+            dominantColor={visualDominantColor}
             onSetDominantColor={handleSetDominantColor}
             onSelectArtist={setSelectedArtistName}
             onTogglePlay={handleTogglePlay}
@@ -1638,7 +1690,7 @@ export const App: React.FC = () => {
             setActiveStage(prev => prev === 'album' ? 'lyrics' : 'album');
             setCurrentView('player');
           }}
-          dominantColor={dominantColor}
+          dominantColor={visualDominantColor}
           onOpenQueue={() => setIsQueueOpen(true)}
         />
       )}
@@ -1657,7 +1709,7 @@ export const App: React.FC = () => {
             setSelectedArtistName(null);
             setCurrentView('player');
           }}
-          dominantColor={dominantColor}
+          dominantColor={visualDominantColor}
           isNavVisible={
             isBottomNavVisible &&
             !isAuthModalOpen && 

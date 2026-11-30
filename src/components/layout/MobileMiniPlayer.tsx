@@ -5,6 +5,7 @@ import { AudioEngine } from '../../services/audioEngine';
 import { CoverImage } from '../common/CoverImage';
 import { WatchSoundService } from '../../services/watchSoundService';
 import { RatingAndStatsService } from '../../services/ratingAndStatsService';
+import { MixNextButton } from '../common/MixNextButton';
 
 interface Props {
   currentTrack: Track | null;
@@ -304,9 +305,9 @@ export const MobileMiniPlayer: React.FC<Props> = ({
           </p>
         </div>
 
-        {/* Right: Controls (Rate, Play/Pause, SkipForward) */}
+        {/* Right: Controls (Rate, Mix Next, Play/Pause, SkipForward) */}
         <div 
-          className="flex items-center gap-1.5 flex-shrink-0"
+          className="flex items-center gap-1 flex-shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Mobile Dedicated Song Rating Trigger Button */}
@@ -321,7 +322,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             onTouchEnd={(e) => {
               e.stopPropagation();
             }}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-mono flex items-center gap-1 border transition-all active:scale-95 cursor-pointer ${
+            className={`px-2 py-1 rounded-full text-[11px] font-mono flex items-center gap-1 border transition-all active:scale-95 cursor-pointer min-h-[28px] ${
               currentSongRating !== null
                 ? 'bg-amber-500/20 text-amber-300 border-amber-400/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
                 : 'bg-white/10 text-white/70 border-white/15 hover:bg-white/15'
@@ -331,6 +332,9 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             <Star className={`w-3.5 h-3.5 ${currentSongRating !== null ? 'fill-amber-400 text-amber-400' : 'text-white/60'}`} />
             <span>{currentSongRating !== null ? currentSongRating : 'Rate'}</span>
           </button>
+
+          {/* Dedicated Lumen AutoMix Mix Next Button directly beside Rate */}
+          <MixNextButton dominantColor={dominantColor} compact />
 
           <button
             type="button"

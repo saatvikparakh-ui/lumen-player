@@ -111,11 +111,11 @@ function main() {
 
   const releaseNotes =
     process.env.LUMEN_RELEASE_NOTES ||
-    `Lumen v${pkg.version} — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile.`;
+    `Lumen v${pkg.version} — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).`;
 
-  // Existing v1.1.4+ native base (versionCode 15) supports pure-UI Web OTA updates directly without forcing an APK download.
-  const minNativeVersionCode = Number(process.env.LUMEN_MIN_NATIVE_VERSION_CODE || 15);
-  const manifestNativeVersionCode = Number(process.env.LUMEN_MANIFEST_NATIVE_VERSION_CODE || 15);
+  // Native Java updated in v1.2.0 (LumenAutoMixCoordinator + dual ExoPlayer decks + MediaCodec PCM analysis).
+  const minNativeVersionCode = Number(process.env.LUMEN_MIN_NATIVE_VERSION_CODE || androidVer.versionCode);
+  const manifestNativeVersionCode = Number(process.env.LUMEN_MANIFEST_NATIVE_VERSION_CODE || androidVer.versionCode);
 
   const manifest = {
     appVersion: pkg.version,
