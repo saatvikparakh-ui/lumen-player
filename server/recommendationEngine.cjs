@@ -452,12 +452,15 @@ function createRecommendationEngine(db = null, friendsService = null) {
 
       let candidates = generateCandidates(userId, context);
 
-      // If library has fewer than 5 candidates, augment with verified catalog
-      if (candidates.length < 5) {
+      // If library has fewer than 8 candidates, augment with verified catalog (JioSaavn + iTunes)
+      if (candidates.length < 8) {
+        const catalogQuery = targetArtist
+          || (p.includes('psychedelic') ? 'psychedelic rock'
+            : p.includes('synthwave') ? 'synthwave'
+            : (context.genre ? `${context.genre}` : (isNightDriving ? 'night drive' : 'indie alternative')));
         try {
-          const catalogQuery = targetArtist || (context.genre ? `${context.genre}` : (isNightDriving ? 'night drive' : 'indie alternative'));
-          const itunesRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(catalogQuery)}&entity=song&limit=15`, {
-            signal: AbortSignal.timeout(3500)
+          const itunesRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(catalogQuery)}&entity=song&limit=18`, {
+            signal: AbortSignal.timeout(5500)
           });
           if (itunesRes.ok) {
             const itunesData = await itunesRes.json();
@@ -473,6 +476,27 @@ function createRecommendationEngine(db = null, friendsService = null) {
             candidates = [...candidates, ...remoteCandidates];
           }
         } catch (_) {}
+
+        if (candidates.length < 5) {
+          try {
+            const saavnRes = await fetch(`https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&n=18&p=1&q=${encodeURIComponent(catalogQuery)}`, {
+              signal: AbortSignal.timeout(5500)
+            });
+            if (saavnRes.ok) {
+              const saavnData = await saavnRes.json();
+              const saavnCandidates = (saavnData.results || []).map(item => ({
+                song_id: `saavn_${item.id}`,
+                title: item.title || item.song || '',
+                artist: item.more_info?.artistMap?.primary_artists?.map(a => a.name).join(', ') || item.subtitle || 'Artist',
+                album: item.more_info?.album || 'Studio Master',
+                duration: parseInt(item.more_info?.duration || '210', 10) || 210,
+                artwork_url: (item.image || '').replace('150x150', '500x500') || null,
+                source: 'jiosaavn_discovery'
+              }));
+              candidates = [...candidates, ...saavnCandidates];
+            }
+          } catch (_) {}
+        }
       }
 
       const ranked = rankCandidates(candidates, userId, context, {

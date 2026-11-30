@@ -1,25 +1,25 @@
 {
-  "appVersion": "1.1.7",
-  "webBundleVersion": "1.1.7",
+  "appVersion": "1.1.8",
+  "webBundleVersion": "1.1.8",
   "minNativeVersionCode": 15,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "1e613390afef509fa75b8000bc54a87a77a3de15ec21e8d151838612641fc11c",
+  "webBundleSha256": "293d182d6a4e2a00958d6cfdfc4895d860e98179573366c85044eaa71983f49d",
   "androidNative": {
     "versionCode": 15,
-    "versionName": "1.1.7",
+    "versionName": "1.1.8",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "a74f6263ee3dd728cf31b7e21320268593f27232dda887d95f891b2372e739de",
-    "releaseNotes": "Lumen v1.1.7 — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover."
+    "apkSha256": "783d3bc0bc1d3556147f4ed0fa7797b2df8092e135c548f7e494010af7fd643a",
+    "releaseNotes": "Lumen v1.1.8 — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile."
   },
   "windows": {
-    "version": "1.1.7",
+    "version": "1.1.8",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "935cfc540b93cfe1bbeca13641cf3032f424389fc551123d528002b71271ba8a",
-    "releaseNotes": "Lumen v1.1.7 — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover."
+    "installerSha256": "bfa6587a75de29a003b665e9c8535f49d84f8a78b696fab9d9aeb9c9b3b8c073",
+    "releaseNotes": "Lumen v1.1.8 — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile."
   },
-  "releaseNotes": "Lumen v1.1.7 — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover.",
-  "publishedAt": "2026-11-30T14:37:40.229Z"
+  "releaseNotes": "Lumen v1.1.8 — Balanced w-2 Desktop Player sidebars with smooth 32–56% beat motion, plus reliable Create with AI playlist generation across Desktop & Mobile.",
+  "publishedAt": "2026-11-30T15:07:33.299Z"
 }

@@ -11,9 +11,9 @@ interface Props {
 }
 
 /**
- * Desktop Player sidebars matching the Playlist Player widget's pure neon glow style,
- * scaled up for full desktop screens and driven via a 40 FPS direct-DOM rAF transient
- * envelope so both bars lock tightly to kick/bass/snare beats without root re-renders.
+ * Desktop Player sidebars matching the Playlist Player widget's pure neon glow style:
+ * medium w-2 (8px) thickness with balanced, musical 32%–56% beat-synced travel so it
+ * feels tight with the rhythm without being too thin, too fat, or over-animated.
  */
 export const PerimeterLedFrame: React.FC<Props> = memo(({
   palette,
@@ -28,7 +28,7 @@ export const PerimeterLedFrame: React.FC<Props> = memo(({
   const mainColor = palette[0] || '#EC4899';
   const accentColor = palette[1] || mainColor;
 
-  const restHeight = isPhone ? 20 : 34;
+  const restHeight = isPhone ? 20 : 32;
 
   useEffect(() => {
     if (isPhone) return;
@@ -39,18 +39,18 @@ export const PerimeterLedFrame: React.FC<Props> = memo(({
       glowIntensity: number
     ) => {
       if (!el) return;
-      const spreadInner = Math.round(18 + glowIntensity * 14);
-      const spreadOuter = Math.round(44 + glowIntensity * 34);
+      const spreadInner = Math.round(14 + glowIntensity * 8);
+      const spreadOuter = Math.round(32 + glowIntensity * 18);
       el.style.height = `${heightPct.toFixed(1)}%`;
-      el.style.opacity = isPlaying ? String(0.88 + glowIntensity * 0.12) : '0.78';
+      el.style.opacity = isPlaying ? String(0.84 + glowIntensity * 0.14) : '0.76';
       el.style.boxShadow =
-        `0 0 ${spreadInner}px 4px ${withAlpha(mainColor, 0.95)}, ` +
-        `0 0 ${spreadOuter}px 12px ${withAlpha(accentColor, isPlaying ? 0.52 + glowIntensity * 0.25 : 0.35)}`;
+        `0 0 ${spreadInner}px 3px ${withAlpha(mainColor, 0.92)}, ` +
+        `0 0 ${spreadOuter}px 8px ${withAlpha(accentColor, isPlaying ? 0.44 + glowIntensity * 0.18 : 0.32)}`;
     };
 
     if (!isPlaying) {
-      applyBarStyle(leftBarRef.current, restHeight, 0.15);
-      applyBarStyle(rightBarRef.current, restHeight, 0.15);
+      applyBarStyle(leftBarRef.current, restHeight, 0.12);
+      applyBarStyle(rightBarRef.current, restHeight, 0.12);
       return;
     }
 
@@ -58,42 +58,39 @@ export const PerimeterLedFrame: React.FC<Props> = memo(({
     let lastFrameTime = 0;
     const freqData = new Uint8Array(32);
 
-    // Track adaptive sliding baseline so loud tracks still show clear drum/bass kicks
-    let leftFloor = 0.2;
-    let rightFloor = 0.2;
+    // Balanced adaptive floor so beats move crisply between 32% and 56% without frantic swings
+    let leftFloor = 0.25;
+    let rightFloor = 0.25;
     let leftLevel = 0;
     let rightLevel = 0;
 
     const tick = (now: number) => {
-      if (!document.hidden && now - lastFrameTime >= 24) {
+      if (!document.hidden && now - lastFrameTime >= 33) {
         lastFrameTime = now;
         AudioEngine.getFrequencyData(freqData);
 
-        // Sub-bass & kick (bins 0..3) vs Punch & mids (bins 3..10)
-        const rawLeftNorm = (freqData[0] * 1.3 + freqData[1] * 1.15 + freqData[2] + freqData[3] * 0.85) / (255 * 4.3);
+        const rawLeftNorm = (freqData[0] * 1.2 + freqData[1] * 1.1 + freqData[2] + freqData[3] * 0.9) / (255 * 4.2);
         const rawRightNorm = (freqData[3] + freqData[4] * 1.1 + freqData[5] * 1.1 + freqData[6] + freqData[8] + freqData[10]) / (255 * 6.2);
 
-        // Slow floor adaptation (tracks sustained loudness so kicks stay punchy)
-        leftFloor = leftFloor * 0.95 + Math.min(rawLeftNorm, leftFloor + 0.12) * 0.05;
-        rightFloor = rightFloor * 0.95 + Math.min(rawRightNorm, rightFloor + 0.12) * 0.05;
+        leftFloor = leftFloor * 0.95 + Math.min(rawLeftNorm, leftFloor + 0.1) * 0.05;
+        rightFloor = rightFloor * 0.95 + Math.min(rawRightNorm, rightFloor + 0.1) * 0.05;
 
-        // Combine overall energy with transient punch above sliding baseline
-        const leftPunch = Math.max(0, rawLeftNorm - leftFloor * 0.72) * 1.9 + rawLeftNorm * 0.42;
-        const rightPunch = Math.max(0, rawRightNorm - rightFloor * 0.72) * 1.9 + rawRightNorm * 0.42;
+        const leftPunch = Math.max(0, rawLeftNorm - leftFloor * 0.78) * 1.15 + rawLeftNorm * 0.36;
+        const rightPunch = Math.max(0, rawRightNorm - rightFloor * 0.78) * 1.15 + rawRightNorm * 0.36;
 
-        const targetLeft = Math.min(1, Math.pow(Math.max(0, leftPunch), 1.05));
-        const targetRight = Math.min(1, Math.pow(Math.max(0, rightPunch), 1.05));
+        const targetLeft = Math.min(1, Math.max(0, leftPunch));
+        const targetRight = Math.min(1, Math.max(0, rightPunch));
 
-        // Fast attack on beat hit, musical glide decay between beats
+        // Controlled attack and silky musical decay
         leftLevel = targetLeft > leftLevel
-          ? leftLevel * 0.22 + targetLeft * 0.78
-          : leftLevel * 0.78 + targetLeft * 0.22;
+          ? leftLevel * 0.45 + targetLeft * 0.55
+          : leftLevel * 0.86 + targetLeft * 0.14;
         rightLevel = targetRight > rightLevel
-          ? rightLevel * 0.22 + targetRight * 0.78
-          : rightLevel * 0.78 + targetRight * 0.22;
+          ? rightLevel * 0.45 + targetRight * 0.55
+          : rightLevel * 0.86 + targetRight * 0.14;
 
-        const leftHeight = restHeight + leftLevel * 48;   // 34% .. 82%
-        const rightHeight = restHeight + rightLevel * 48; // 34% .. 82%
+        const leftHeight = restHeight + leftLevel * 24;   // 32% .. 56%
+        const rightHeight = restHeight + rightLevel * 24; // 32% .. 56%
 
         applyBarStyle(leftBarRef.current, leftHeight, leftLevel);
         applyBarStyle(rightBarRef.current, rightHeight, rightLevel);
@@ -108,7 +105,6 @@ export const PerimeterLedFrame: React.FC<Props> = memo(({
     };
   }, [isPlaying, isPhone, mainColor, accentColor, restHeight]);
 
-  // Initial / phone fallback dimensions
   const leftAvg =
     spectrumBars.length >= 4
       ? (spectrumBars[0] + spectrumBars[1] + spectrumBars[2] + spectrumBars[3]) / 4
@@ -120,35 +116,35 @@ export const PerimeterLedFrame: React.FC<Props> = memo(({
   const bassBoost = Math.max(0, (bassScale - 1) * 18);
   const initialLeft = isPlaying && isPhone ? Math.min(44, Math.max(20, 18 + leftAvg * 0.24 + bassBoost)) : restHeight;
   const initialRight = isPlaying && isPhone ? Math.min(44, Math.max(20, 18 + rightAvg * 0.24 + bassBoost)) : restHeight;
-  const initialGlow = `0 0 20px 4px ${withAlpha(mainColor, 0.9)}, 0 0 48px 10px ${withAlpha(accentColor, 0.45)}`;
+  const initialGlow = `0 0 16px 3px ${withAlpha(mainColor, 0.9)}, 0 0 36px 8px ${withAlpha(accentColor, 0.42)}`;
 
   return (
     <div className="fixed inset-0 pointer-events-none z-30 overflow-hidden select-none">
       {/* Left vertical neon bar */}
       <div
         ref={leftBarRef}
-        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 rounded-r-full blur-[1px] will-change-[height,box-shadow,opacity] ${
-          isPhone ? 'left-1.5 w-1.5 transition-all duration-100' : 'left-3 w-2.5 sm:w-3'
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 rounded-r-full blur-[0.75px] will-change-[height,box-shadow,opacity] ${
+          isPhone ? 'left-1.5 w-1.5 transition-all duration-100' : 'left-3 w-2'
         }`}
         style={{
           height: `${initialLeft}%`,
           backgroundColor: mainColor,
           boxShadow: initialGlow,
-          opacity: isPlaying ? 0.92 : 0.78
+          opacity: isPlaying ? 0.9 : 0.76
         }}
       />
 
       {/* Right vertical neon bar */}
       <div
         ref={rightBarRef}
-        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 rounded-l-full blur-[1px] will-change-[height,box-shadow,opacity] ${
-          isPhone ? 'right-1.5 w-1.5 transition-all duration-100' : 'right-3 w-2.5 sm:w-3'
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 rounded-l-full blur-[0.75px] will-change-[height,box-shadow,opacity] ${
+          isPhone ? 'right-1.5 w-1.5 transition-all duration-100' : 'right-3 w-2'
         }`}
         style={{
           height: `${initialRight}%`,
           backgroundColor: mainColor,
           boxShadow: initialGlow,
-          opacity: isPlaying ? 0.92 : 0.78
+          opacity: isPlaying ? 0.9 : 0.76
         }}
       />
     </div>

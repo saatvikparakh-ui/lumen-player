@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { CustomPlaylist, Track, LyricLine } from '../../types/music';
 import { StreamingService } from '../../services/streamingService';
+import { generateAiPlaylist } from '../../services/aiPlaylistService';
 import { AudioEngine } from '../../services/audioEngine';
 import { fetchUniversalLyrics } from '../../services/lyricsService';
 import { PinnedDiscography, PinnedDiscographyService } from '../../services/pinnedDiscographyService';
@@ -941,30 +942,18 @@ export const PlaylistView: React.FC<Props> = ({
     setIsGeneratingAiPlaylist(true);
     setAiError(null);
     try {
-      const res = await fetch('/api/recommendations/generate-playlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: finalPrompt,
-          targetDuration: 2400
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success && data.playlist) {
-        const { title, description, tracks } = data.playlist;
-        const newPl = onCreatePlaylist(title);
-        onUpdatePlaylist(newPl.id, { description });
-        if (Array.isArray(tracks)) {
-          tracks.forEach((t: Track) => onAddTrack(newPl.id, t));
-        }
-        onSelectPlaylist(newPl.id);
-        setIsAiPlaylistModalOpen(false);
-        setAiPrompt('');
-      } else {
-        setAiError(data.error || 'Failed to generate playlist');
+      const playlist = await generateAiPlaylist(finalPrompt, 2400);
+      const { title, description, tracks } = playlist;
+      const newPl = onCreatePlaylist(title);
+      onUpdatePlaylist(newPl.id, { description });
+      if (Array.isArray(tracks)) {
+        tracks.forEach((t: Track) => onAddTrack(newPl.id, t));
       }
-    } catch (_) {
-      setAiError('Network error while generating playlist');
+      onSelectPlaylist(newPl.id);
+      setIsAiPlaylistModalOpen(false);
+      setAiPrompt('');
+    } catch (err: any) {
+      setAiError(err?.message || 'Could not generate playlist right now');
     } finally {
       setIsGeneratingAiPlaylist(false);
     }
