@@ -13,6 +13,7 @@ import {
   isSuspectArtworkUrl
 } from './utils/artwork';
 import { extractDominantColor, extractDominantColorSync, DEFAULT_PALETTE } from './services/colorSampler';
+import { PerimeterLedFrame } from './components/layout/PerimeterLedFrame';
 import { useDeviceMode } from './hooks/useDeviceMode';
 import { useTvMode } from './hooks/useTvMode';
 import { useTvVirtualCursor } from './hooks/useTvVirtualCursor';
@@ -1129,7 +1130,16 @@ export const App: React.FC = () => {
         );
       })()}
 
-      {/* Player View now renders its own unified Playlist-style LED Card on Phone & Desktop */}
+      {/* Desktop Player sidebars: Playlist-style pure neon bars at left/right edges (Phone renders unified card inside CenterStageView) */}
+      {currentView === 'player' && !isPhone && (
+        <PerimeterLedFrame
+          palette={colorPalette}
+          bassScale={bassScale}
+          isPlaying={isPlaying}
+          spectrumBars={spectrumBars}
+          isPhone={isPhone}
+        />
+      )}
 
       {/* TOP DYNAMIC ISLAND (DESKTOP & TV DUAL-PANE NAVIGATION — HIDE ON PHONE) */}
       {!isPhone && (
@@ -1298,6 +1308,7 @@ export const App: React.FC = () => {
             bassScale={bassScale}
             spectrumBars={spectrumBars}
             isPureDark={isPureDark}
+            isPhone={isPhone}
           />
           )
         )}

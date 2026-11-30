@@ -1,25 +1,25 @@
 {
-  "appVersion": "1.1.5",
-  "webBundleVersion": "1.1.5",
-  "minNativeVersionCode": 16,
+  "appVersion": "1.1.6",
+  "webBundleVersion": "1.1.6",
+  "minNativeVersionCode": 15,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "9e9064c136d2d924989627ee3f11133c6eab5c7c0421da6a090a365f63687b66",
+  "webBundleSha256": "65704cfa2d8ead060c5e8c7e5854b3fc6fa774640e5316a6ab4a8ef1aea6b208",
   "androidNative": {
-    "versionCode": 16,
-    "versionName": "1.1.5",
+    "versionCode": 15,
+    "versionName": "1.1.6",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "4878883873253d784945310775ae7e397e88b6dee003f169f9016087839187ec",
-    "releaseNotes": "Lumen v1.1.5 — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars."
+    "apkSha256": "1f1947ede6c836b9a67f1c8d3fc00c0b7937fbf0cf8a114eefe03ac967c8cc06",
+    "releaseNotes": "Lumen v1.1.6 — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA."
   },
   "windows": {
-    "version": "1.1.5",
+    "version": "1.1.6",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "b8be2a1d0c038ec1bae5cc8bbbdc27d0aafa28917831dbe5f04c3ad388f0dbfa",
-    "releaseNotes": "Lumen v1.1.5 — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars."
+    "installerSha256": "1b4a7e6ab79fad41af260f64bf6739a481d6ec0af9a7ac989ba50a30c3ac8081",
+    "releaseNotes": "Lumen v1.1.6 — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA."
   },
-  "releaseNotes": "Lumen v1.1.5 — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars.",
-  "publishedAt": "2026-11-30T13:13:52.359Z"
+  "releaseNotes": "Lumen v1.1.6 — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA.",
+  "publishedAt": "2026-11-30T14:11:20.305Z"
 }

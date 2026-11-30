@@ -6,8 +6,8 @@ import {
   type OtaManifest
 } from './otaUpdateLogic';
 
-export const BUILTIN_APP_VERSION = '1.1.5';
-export const BUILTIN_WEB_BUNDLE_VERSION = '1.1.5';
+export const BUILTIN_APP_VERSION = '1.1.6';
+export const BUILTIN_WEB_BUNDLE_VERSION = '1.1.6';
 
 const MANIFEST_URLS = [
   'https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-manifest.json',
@@ -131,6 +131,9 @@ class OtaUpdateManager {
   private progressHandle: PluginListenerHandle | null = null;
   private electronUnsub: (() => void) | null = null;
   private lastNotifiedVersion: string | null = null;
+  private lastCheckStartedAt = 0;
+  private isCheckInFlight = false;
+  private periodicCheckTimer: ReturnType<typeof setInterval> | null = null;
 
   private state: OtaSnapshot = {
     platform: this.detectPlatform(),
@@ -273,10 +276,27 @@ class OtaUpdateManager {
           }
         });
 
-        // Silent background check 6s after startup so launch stays instant
+        // Check quickly after launch (2s), on app foreground resume, and periodically every 15 min
         setTimeout(() => {
           void this.checkForUpdates({ silent: true });
-        }, 6000);
+        }, 2000);
+
+        if (typeof document !== 'undefined') {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              const elapsed = Date.now() - this.lastCheckStartedAt;
+              if (elapsed > 2 * 60 * 1000) {
+                void this.checkForUpdates({ silent: true });
+              }
+            }
+          });
+        }
+
+        if (!this.periodicCheckTimer) {
+          this.periodicCheckTimer = setInterval(() => {
+            void this.checkForUpdates({ silent: true });
+          }, 15 * 60 * 1000);
+        }
       } catch {
         // Non-fatal
       }
@@ -394,6 +414,17 @@ class OtaUpdateManager {
   }
 
   async checkForUpdates(opts: { silent?: boolean } = {}): Promise<void> {
+    if (this.isCheckInFlight && opts.silent) return;
+    this.isCheckInFlight = true;
+    this.lastCheckStartedAt = Date.now();
+    try {
+      await this.runCheckForUpdates(opts);
+    } finally {
+      this.isCheckInFlight = false;
+    }
+  }
+
+  private async runCheckForUpdates(opts: { silent?: boolean } = {}): Promise<void> {
     const platform = this.detectPlatform();
     if (!opts.silent) {
       this.emit({ state: 'checking', message: 'Checking for updates...', dismissed: false });
@@ -463,6 +494,8 @@ class OtaUpdateManager {
         }
 
         if (decision.kind === 'web_bundle_update') {
+          const detectedCleanVer = decision.webBundleVersion.split('+')[0];
+          this.notifyNewVersion(detectedCleanVer, `Updating Lumen to v${detectedCleanVer}...`);
           this.emit({
             state: 'web_downloading',
             availableVersion: decision.webBundleVersion,

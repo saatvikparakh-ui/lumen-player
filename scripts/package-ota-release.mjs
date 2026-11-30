@@ -111,17 +111,21 @@ function main() {
 
   const releaseNotes =
     process.env.LUMEN_RELEASE_NOTES ||
-    `Lumen v${pkg.version} — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars.`;
+    `Lumen v${pkg.version} — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA.`;
+
+  // Existing v1.1.4+ native base (versionCode 15) supports pure-UI Web OTA updates directly without forcing an APK download.
+  const minNativeVersionCode = Number(process.env.LUMEN_MIN_NATIVE_VERSION_CODE || 15);
+  const manifestNativeVersionCode = Number(process.env.LUMEN_MANIFEST_NATIVE_VERSION_CODE || 15);
 
   const manifest = {
     appVersion: pkg.version,
     webBundleVersion,
-    minNativeVersionCode: androidVer.versionCode,
+    minNativeVersionCode,
     webBundleUrl: `${GH_RAW_OTA_LIVE}/lumen-web-bundle.zip`,
     webBundleFallbackUrl: 'https://lumen-player.onrender.com/api/ota/web-bundle.zip',
     webBundleSha256,
     androidNative: {
-      versionCode: androidVer.versionCode,
+      versionCode: manifestNativeVersionCode,
       versionName: androidVer.versionName,
       apkUrl: `${GH_RAW_OTA_LIVE}/Lumen.apk`,
       apkFallbackUrl: 'https://lumen-player.onrender.com/download/apk',

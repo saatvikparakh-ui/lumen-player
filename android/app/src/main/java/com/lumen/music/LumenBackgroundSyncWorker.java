@@ -52,7 +52,7 @@ public class LumenBackgroundSyncWorker extends Worker {
     private static final String KEY_NOTIFIED_IDS = "notified_ids_csv";
     private static final String KEY_LAST_NOTIFIED_UPDATE = "last_notified_update";
 
-    private static final String CHANNEL_UPDATES = "lumen_updates_channel";
+    private static final String CHANNEL_UPDATES = "lumen_updates_high_v2";
     private static final String CHANNEL_SOCIAL = "lumen_social_channel";
 
     private static final String[] MANIFEST_URLS = new String[] {
@@ -118,7 +118,7 @@ public class LumenBackgroundSyncWorker extends Worker {
         NotificationChannel updates = new NotificationChannel(
             CHANNEL_UPDATES,
             "App Updates",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         );
         updates.setDescription("Notifies when a new version of Lumen is available");
         nm.createNotificationChannel(updates);
@@ -134,8 +134,10 @@ public class LumenBackgroundSyncWorker extends Worker {
 
     private void checkForAppUpdate(Context ctx) {
         String body = null;
+        long cb = System.currentTimeMillis();
         for (String url : MANIFEST_URLS) {
-            body = httpGet(url, null, null);
+            String busted = url + (url.contains("?") ? "&t=" : "?t=") + cb;
+            body = httpGet(busted, null, null);
             if (body != null && body.trim().startsWith("{")) break;
         }
         if (body == null) return;
@@ -343,7 +345,7 @@ public class LumenBackgroundSyncWorker extends Worker {
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(message))
-                .setPriority(CHANNEL_SOCIAL.equals(channelId) ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pi);
 

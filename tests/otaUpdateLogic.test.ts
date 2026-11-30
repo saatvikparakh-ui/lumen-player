@@ -81,4 +81,30 @@ const baseManifest: OtaManifest = {
   assert.equal(decision.kind, 'up_to_date');
 }
 
-console.log('ALL 5 OTA UPDATE DECISION TESTS PASSED!');
+// 6. Existing v1.1.4 phone (versionCode 15) gets automatic instant Web OTA to v1.1.6 when manifest minNativeVersionCode=15
+{
+  const liveManifest: OtaManifest = {
+    ...baseManifest,
+    appVersion: '1.1.6',
+    webBundleVersion: '1.1.6',
+    minNativeVersionCode: 15,
+    androidNative: {
+      versionCode: 15,
+      versionName: '1.1.6',
+      apkUrl: 'https://example.com/Lumen.apk',
+      apkSha256: 'def456'
+    }
+  };
+  const decisionFrom114 = decideAndroidOtaAction(liveManifest, {
+    nativeVersionCode: 15,
+    nativeVersionName: '1.1.4',
+    activeWebBundleVersion: 'builtin',
+    builtinWebBundleVersion: '1.1.4'
+  });
+  assert.equal(decisionFrom114.kind, 'web_bundle_update');
+  if (decisionFrom114.kind === 'web_bundle_update') {
+    assert.equal(decisionFrom114.webBundleVersion, '1.1.6');
+  }
+}
+
+console.log('ALL 6 OTA UPDATE DECISION TESTS PASSED!');
