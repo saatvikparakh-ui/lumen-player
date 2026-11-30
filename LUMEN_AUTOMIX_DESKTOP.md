@@ -6,12 +6,12 @@ Desktop dual-deck execution lives inside [`audioEngine.ts`](file:///c:/Users/ken
 
 ## 1. Dual-Deck Web Audio Processing Chain
 
-Both HTML5 `<audio>` elements (`audioA` and `audioB`) route through dedicated per-deck Web Audio gain and bass-swap EQ nodes before converging into the shared mastering stage:
+Both HTML5 `<audio>` elements (`audioA` and `audioB`) route through dedicated per-deck Web Audio gain, bass-swap EQ, and high-pass clearing filters before converging into the shared mastering stage:
 
 ```text
-audioA ──▶ sourceA ──▶ gainA ──▶ mixEqA (115 Hz lowshelf) ─┐
-                                                             ├──▶ clarityLow/Mid/High ──▶ 10-band EQ ──▶ compressor ──▶ masterGain ──▶ analyser ──▶ Karaoke Engine ──▶ ctx.destination
-audioB ──▶ sourceB ──▶ gainB ──▶ mixEqB (115 Hz lowshelf) ─┘
+audioA ──▶ sourceA ──▶ gainA ──▶ mixEqA (130 Hz lowshelf) ──▶ mixHpfA (20..280 Hz HPF) ─┐
+                                                                                          ├──▶ clarityLow/Mid/High ──▶ 10-band EQ ──▶ compressor ──▶ masterGain ──▶ analyser ──▶ Karaoke Engine ──▶ ctx.destination
+audioB ──▶ sourceB ──▶ gainB ──▶ mixEqB (130 Hz lowshelf) ──▶ mixHpfB (20..280 Hz HPF) ─┘
 ```
 
 - Preserves Studio Clarity (`clarityFilters`), 10-band EQ (`eqFilters`), loudness normalization (`compressorNode`), master gain, sidebar visualizer (`analyserNode`), and live Karaoke vocal removal (`KaraokeAudioEngine`).
@@ -21,11 +21,9 @@ audioB ──▶ sourceB ──▶ gainB ──▶ mixEqB (115 Hz lowshelf) ─�
 
 ## 2. Sample-Accurate Transition Execution (`executeDesktopAutoMixTransition`)
 
-1. **Buffer Preparation:** Resolves the incoming URL via existing `resolveTrackStreamForAutoMix` -> `PlaybackResolver.resolvePlayback`, loads `incomingAudio`, applies `preservesPitch = true` and `playbackRate = plan.tempoRatio`, seeks to `plan.incomingEntrySec`, and awaits `canplay` / `loadeddata` (2.2s timeout guard).
-2. **64-Step Equal-Power Gain Curves:** Computes `cos(u * π/2)` for `outgoingGain` and `sin(u * π/2) * gainLinearTrim` for `incomingGain`, scheduled with `AudioParam.setValueCurveAtTime(..., ctx.currentTime + 0.03, fadeSec)`.
-3. **Dynamic Bass-Swap EQ:** Automates `mixEq` low-shelf filters:
-   - Outgoing `mixEq` ramps linearly from `0 dB` down to `plan.outgoingBassCutDb` (`-7.5 dB`) over `0.65 * fadeSec`.
-   - Incoming `mixEq` starts at `plan.incomingBassStartDb` (`-9.0 dB`) and restores cleanly to `0 dB` over `0.85 * fadeSec`.
+1. **Pre-Warming & Buffer Preparation (`prewarmDesktopNextDeck`):** Resolves incoming URL via existing `resolveTrackStreamForAutoMix` -> `PlaybackResolver.resolvePlayback`, loads `incomingAudio` during `WAITING_FOR_BEAT` / pre-outro (`~18s` remaining), applies `preservesPitch = true` and `playbackRate = plan.tempoRatio`, and seeks early to `plan.incomingEntrySec`.
+2. **96-Step Gain Curves (`dj_s_curve` / `equal_power`):** Computes `cos`/`sin` constant-power or raised-cosine S-curve gain contours across `96` points, scheduled with `AudioParam.setValueCurveAtTime(..., ctx.currentTime + scheduleDelaySec, fadeSec)` (`scheduleDelaySec` `0.025–0.32s`).
+3. **Dual-Band Dynamic EQ + High-Pass Sweep:** Automates `mixEq` (`130 Hz` low-shelf: `-9.5 dB` out / `-10.5 dB -> 0 dB` in) alongside `mixHpf` (`28 Hz -> plan.outgoingHighPassHz` exponential ramp on outgoing tail) to eliminate double-kick mud.
 4. **Tempo Relaxation & Atomic Handoff:**
    - If `plan.tempoRatio !== 1.0`, `incomingAudio.playbackRate` glides linearly back to `1.0` between `60%` and `100%` overlap progress.
    - At `45%` progress, `commitAutoMixQueueAdvance(incomingTrack.id)` pops/advances the active queue exactly once (`priorityQueue`, normal/shuffle `queue`, `repeat === 'all'`, or `autoplayQueue`), updates `MediaSession`, and notifies UI subscribers.

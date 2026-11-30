@@ -4,7 +4,9 @@ import {
   buildTrackAnalysisFromPcm,
   extractSpectralFeatures,
   estimateBpmAndBeatGrid,
-  estimateMusicalKey
+  estimateLiveNextBeatSec,
+  estimateMusicalKey,
+  mergeOutroAnalysis
 } from '../src/services/automix/audioDspAnalyzerLogic.ts';
 import {
   evaluateHarmonicCompatibility,
@@ -354,4 +356,47 @@ test('Equal-power crossfade sum maintains constant power and clamped loudness he
   });
   assert.ok(plan.gainCompensationDb >= -5 && plan.gainCompensationDb <= 4);
   assert.ok(plan.gainCompensationDb > 0, `Expected positive gain compensation for quieter incoming track, got ${plan.gainCompensationDb}`);
+  assert.equal(plan.outgoingHighPassHz, 280);
+  assert.equal(plan.curveShape, 'equal_power');
+});
+
+test('Dual-window tail analysis & live phase beat estimator refine outro beats and next hit cleanly', () => {
+  const sr = 22050;
+  // Base intro analysis at 120 BPM
+  const introPcm = synthesizeDrumPulsePcm(120, 14, sr);
+  const base = buildTrackAnalysisFromPcm({
+    trackId: 'dual1',
+    pcmMono: introPcm,
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'partial_stream'
+  });
+
+  // Simulated decoded tail window starting at 156s (22s long) + 2s trailing silence at end
+  const tailPcm = synthesizeDrumPulsePcm(120, 20, sr);
+  const silenceTail = new Float32Array(sr * 22);
+  silenceTail.set(tailPcm, 0);
+
+  const merged = mergeOutroAnalysis({
+    baseAnalysis: base,
+    tailPcm: silenceTail,
+    sampleRate: sr,
+    outroStartOffsetSec: 156,
+    knownDurationSec: 180
+  });
+
+  assert.ok(typeof merged.tailAnchorBeatSec === 'number' && merged.tailAnchorBeatSec >= 156);
+  assert.ok(merged.silenceEndSec < 177.5, `Expected trailing silence trim < 177.5s, got ${merged.silenceEndSec}`);
+
+  // Live capture phase prediction around 45.2s -> should predict next 120 BPM beat (~0.5s period) cleanly inside [45.4, 46.5]
+  const liveChunk = synthesizeDrumPulsePcm(120, 2.0, sr);
+  const predictedBeat = estimateLiveNextBeatSec({
+    livePcm: liveChunk,
+    sampleRate: sr,
+    captureEndPosSec: 45.2,
+    knownBpm: 120,
+    minTargetSec: 45.4,
+    maxTargetSec: 46.8
+  });
+  assert.ok(predictedBeat !== null && predictedBeat >= 45.4 && predictedBeat <= 46.8);
 });

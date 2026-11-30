@@ -192,6 +192,7 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     const startSec = Math.max(currentTimeSec, totalDur - 0.15);
     return {
       strategy: 'gapless_album_preserve',
+      curveShape: 'short_clean',
       scores: {
         rhythmCompatibility: 1,
         phraseCompatibility: 1,
@@ -212,7 +213,12 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
       gainCompensationDb: 0,
       outgoingBassCutDb: 0,
       incomingBassStartDb: 0,
+      outgoingHighPassHz: 20,
       beatAligned: false,
+      bpmA: outgoingAnalysis?.bpm ?? null,
+      bpmB: incomingAnalysis?.bpm ?? null,
+      keyA: outgoingAnalysis?.key?.camelot ?? null,
+      keyB: incomingAnalysis?.key?.camelot ?? null,
       reason: 'Consecutive tracks from the same album — preserving gapless album flow.'
     };
   }
@@ -293,25 +299,36 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     strategy = 'equal_power_crossfade';
   }
 
-  // Choose transition duration T adapted to strategy, user style, and remaining time
-  let baseDuration = Math.max(1.5, Math.min(10, config.crossfadeFallbackSec || 4.0));
+  // Choose transition duration T & curve envelope adapted to strategy, Spotify/Apple Music phrasing, and remaining time
+  let baseDuration = Math.max(1.8, Math.min(11, config.crossfadeFallbackSec || 4.8));
+  let curveShape: 'dj_s_curve' | 'equal_power' | 'short_clean' = 'equal_power';
   if (strategy === 'beat_matched_blend') {
+    curveShape = 'equal_power';
     baseDuration =
       config.style === 'energetic'
-        ? mode === 'manual' ? 3.5 : 5.5
+        ? mode === 'manual' ? 4.2 : 6.0
         : config.style === 'smooth'
-          ? mode === 'manual' ? 5.0 : 8.0
-          : mode === 'manual' ? 4.2 : 6.5;
+          ? mode === 'manual' ? 6.8 : 9.6
+          : mode === 'manual' ? 5.6 : 8.0;
   } else if (strategy === 'phrase_aware_crossfade') {
-    baseDuration = mode === 'manual' ? 3.0 : 5.0;
+    curveShape = 'dj_s_curve';
+    baseDuration = config.style === 'smooth'
+      ? mode === 'manual' ? 5.4 : 7.5
+      : mode === 'manual' ? 4.2 : 6.4;
   } else if (strategy === 'equal_power_crossfade') {
-    baseDuration = mode === 'manual' ? 2.4 : Math.max(2.5, Math.min(5.0, config.crossfadeFallbackSec || 3.5));
+    curveShape = 'dj_s_curve';
+    baseDuration = mode === 'manual' ? 3.2 : Math.max(3.4, Math.min(6.0, config.crossfadeFallbackSec || 4.5));
   } else if (strategy === 'short_clean_transition') {
-    baseDuration = 1.6;
+    curveShape = 'short_clean';
+    baseDuration = 1.8;
   }
 
-  // Respect track remaining length cleanly
-  const maxSafeDur = Math.max(0.8, remainingSec - (mode === 'manual' ? 0.6 : 0.35));
+  // Respect track remaining length & detected trailing silence bounds cleanly
+  const effectiveTrackEnd = outgoingAnalysis?.silenceEndSec && outgoingAnalysis.silenceEndSec > totalDur * 0.65
+    ? Math.min(totalDur, outgoingAnalysis.silenceEndSec)
+    : totalDur;
+  const effectiveRemaining = Math.max(0.8, effectiveTrackEnd - currentTimeSec);
+  const maxSafeDur = Math.max(0.8, effectiveRemaining - (mode === 'manual' ? 0.45 : 0.3));
   const durationSec = Number(Math.max(0.8, Math.min(baseDuration, maxSafeDur)).toFixed(2));
 
   // Determine outgoing start timestamp
@@ -319,49 +336,60 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
   let beatAligned = false;
 
   if (mode === 'manual') {
-    // Manual Mix Next: wait only within a short responsive 0.4s..3.2s window for an upcoming downbeat/beat
-    const leadMin = currentTimeSec + 0.35;
-    const leadMax = Math.min(totalDur - durationSec - 0.15, currentTimeSec + 3.2);
+    // Manual Mix Next: lock onto nearest upcoming downbeat/beat inside a crisp 0.25s..2.8s window
+    const leadMin = currentTimeSec + 0.25;
+    const leadMax = Math.min(effectiveTrackEnd - durationSec - 0.12, currentTimeSec + 2.8);
     if (strategy === 'beat_matched_blend' && outgoingAnalysis && leadMax > leadMin) {
       const hit = findBoundaryInWindow(outgoingAnalysis.beats, outgoingAnalysis.downbeats, leadMin, leadMax);
       if (hit) {
         triggerAtOutgoingSec = hit.timeSec;
         beatAligned = true;
       } else {
-        triggerAtOutgoingSec = Math.min(leadMax, currentTimeSec + 0.4);
+        triggerAtOutgoingSec = Math.min(leadMax, currentTimeSec + 0.3);
       }
     } else {
-      triggerAtOutgoingSec = Math.min(totalDur - durationSec, currentTimeSec + 0.25);
+      triggerAtOutgoingSec = Math.min(effectiveTrackEnd - durationSec, currentTimeSec + 0.22);
     }
   } else {
-    // Automatic AutoMix: schedule near natural outro / low-energy tail
-    const idealStart = Math.max(currentTimeSec + 0.25, Math.min(totalDur - durationSec - 0.5, outgoingAnalysis?.outroStartSec || totalDur - durationSec - 1.5));
+    // Automatic AutoMix: trigger cleanly at the natural outro phrase boundary (not clipped silence)
+    const idealStart = Math.max(
+      currentTimeSec + 0.25,
+      Math.min(effectiveTrackEnd - durationSec - 0.4, outgoingAnalysis?.outroStartSec || effectiveTrackEnd - durationSec - 1.2)
+    );
     if (strategy === 'beat_matched_blend' && outgoingAnalysis) {
-      const hit = findBoundaryInWindow(outgoingAnalysis.beats, outgoingAnalysis.downbeats, idealStart - 4, totalDur - durationSec - 0.25);
+      const hit = findBoundaryInWindow(outgoingAnalysis.beats, outgoingAnalysis.downbeats, idealStart - 4, effectiveTrackEnd - durationSec - 0.2);
       if (hit) {
         triggerAtOutgoingSec = hit.timeSec;
         beatAligned = true;
       } else {
-        triggerAtOutgoingSec = totalDur - durationSec - 0.25;
+        triggerAtOutgoingSec = effectiveTrackEnd - durationSec - 0.25;
       }
     } else {
-      triggerAtOutgoingSec = Math.max(currentTimeSec + 0.2, totalDur - durationSec - 0.35);
+      triggerAtOutgoingSec = Math.max(currentTimeSec + 0.2, effectiveTrackEnd - durationSec - 0.3);
     }
   }
 
-  triggerAtOutgoingSec = Number(Math.max(currentTimeSec + 0.05, Math.min(totalDur - 0.5, triggerAtOutgoingSec)).toFixed(3));
-  const outgoingEndSec = Number(Math.min(totalDur, triggerAtOutgoingSec + durationSec).toFixed(3));
+  triggerAtOutgoingSec = Number(Math.max(currentTimeSec + 0.05, Math.min(effectiveTrackEnd - 0.45, triggerAtOutgoingSec)).toFixed(3));
+  const outgoingEndSec = Number(Math.min(effectiveTrackEnd, triggerAtOutgoingSec + durationSec).toFixed(3));
 
-  // Incoming entry point: trim silence + align to opening downbeat if beat-matched
+  // Incoming entry point: trim dead air and skip quiet ambient intros onto the opening rhythmic drop when beat-matching
   let incomingEntrySec = incomingAnalysis?.silenceStartSec ?? 0;
-  if (strategy === 'beat_matched_blend' && incomingAnalysis?.downbeats?.length) {
-    const firstDownbeat = incomingAnalysis.downbeats[0];
-    if (firstDownbeat >= incomingEntrySec && firstDownbeat <= 12) {
-      incomingEntrySec = firstDownbeat;
+  if (strategy === 'beat_matched_blend') {
+    if (
+      (config.style === 'energetic' || mode === 'manual') &&
+      typeof incomingAnalysis?.openingDropSec === 'number' &&
+      incomingAnalysis.openingDropSec >= incomingEntrySec &&
+      incomingAnalysis.openingDropSec <= 10.5
+    ) {
+      incomingEntrySec = incomingAnalysis.openingDropSec;
+    } else if (incomingAnalysis?.downbeats?.length) {
+      const firstDownbeat = incomingAnalysis.downbeats[0];
+      if (firstDownbeat >= incomingEntrySec && firstDownbeat <= 12) {
+        incomingEntrySec = firstDownbeat;
+      }
     }
   } else if (vocalCollisionRisk >= 0.55 && incomingAnalysis?.introEndSec && incomingAnalysis.introEndSec < 12) {
-    // Start cleanly near first musical beat without overlapping silence
-    incomingEntrySec = Math.max(incomingEntrySec, 0);
+    incomingEntrySec = Math.max(incomingEntrySec, incomingAnalysis.silenceStartSec ?? 0);
   }
   incomingEntrySec = Number(Math.max(0, incomingEntrySec).toFixed(3));
 
@@ -370,10 +398,11 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
   const inLufs = incomingAnalysis?.loudnessLufs ?? -14;
   const gainCompensationDb = Number(Math.max(-5, Math.min(4, outLufs - inLufs)).toFixed(2));
 
-  // Dynamic EQ bass swap settings for smooth low-end transitions without mud
+  // Dynamic bass-swap & high-pass sweeps for transparent low-end transitions without double-kick mud
   const useEqSwap = capabilities.dynamicEqCrossfade && (strategy === 'beat_matched_blend' || strategy === 'phrase_aware_crossfade');
-  const outgoingBassCutDb = useEqSwap ? -7.5 : 0;
-  const incomingBassStartDb = useEqSwap ? -9.0 : 0;
+  const outgoingBassCutDb = useEqSwap ? -9.5 : 0;
+  const incomingBassStartDb = useEqSwap ? -10.5 : 0;
+  const outgoingHighPassHz = useEqSwap ? (strategy === 'beat_matched_blend' ? 280 : 190) : 20;
 
   const reasonParts: string[] = [];
   if (strategy === 'beat_matched_blend') {
@@ -383,9 +412,12 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         : `Beat-matched (${outgoingAnalysis?.bpm} → ${incomingAnalysis?.bpm} BPM${tempoEval.ratioBtoA !== 1 ? `, ${((tempoEval.ratioBtoA - 1) * 100).toFixed(1)}% tempo match` : ''})`
     );
     if (beatAligned) reasonParts.push('downbeat locked');
-    if (useEqSwap) reasonParts.push('bass-swap EQ');
+    if (harmEval.score >= 0.9 && outgoingAnalysis?.key && incomingAnalysis?.key) {
+      reasonParts.push(`${outgoingAnalysis.key.camelot}→${incomingAnalysis.key.camelot} harmonic`);
+    }
+    if (useEqSwap) reasonParts.push('bass-swap + HPF sweep');
   } else if (strategy === 'phrase_aware_crossfade') {
-    reasonParts.push('Phrase-aligned blend with dynamic EQ');
+    reasonParts.push('Phrase-aligned S-curve blend with dynamic EQ');
   } else if (strategy === 'short_clean_transition') {
     reasonParts.push(
       vocalCollisionRisk >= 0.58
@@ -393,11 +425,12 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         : 'Short clean transition for contrasting tempos'
     );
   } else {
-    reasonParts.push('Smooth loudness-compensated equal-power crossfade');
+    reasonParts.push('Smooth loudness-compensated S-curve crossfade');
   }
 
   return {
     strategy,
+    curveShape,
     scores,
     triggerAtOutgoingSec,
     outgoingEndSec,
@@ -408,7 +441,12 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     gainCompensationDb,
     outgoingBassCutDb,
     incomingBassStartDb,
+    outgoingHighPassHz,
     beatAligned,
+    bpmA: outgoingAnalysis?.bpm ?? null,
+    bpmB: incomingAnalysis?.bpm ?? null,
+    keyA: outgoingAnalysis?.key?.camelot ?? null,
+    keyB: incomingAnalysis?.key?.camelot ?? null,
     reason: reasonParts.join(' • ')
   };
 }

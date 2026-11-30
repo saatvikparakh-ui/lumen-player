@@ -86,8 +86,8 @@ export const TopDynamicIsland: React.FC<Props> = ({
   const islandContainerRef = useRef<HTMLDivElement | null>(null);
 
   const isTv = isTvEnvironment();
-  // Desktop top navigation hides cleanly until cursor hovers over the top-center bar area (or search is active)
-  const shouldShow = isTv || isHoverRevealed || isSearchOpen || showLiveDropdown;
+  // Crisp nav stays visible on Home/Playlists/Search; hides unobtrusively on Player until cursor moves near top
+  const shouldShow = isTv || currentView !== 'player' || isHoverRevealed || isSearchOpen || showLiveDropdown;
 
   const handleZoneEnter = () => {
     if (hideTimerRef.current) {
@@ -188,40 +188,39 @@ export const TopDynamicIsland: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed top-0 left-1/2 -translate-x-1/2 z-[80] w-[min(740px,84vw)] flex justify-center pointer-events-none pt-3"
+      className="fixed inset-x-0 top-0 z-[80] flex justify-center pointer-events-none pt-3 px-4"
     >
-      {/* Invisible Desktop Top-Center Hover Trigger Strip when bar is hidden */}
+      {/* Invisible Desktop Top-Center Hover Trigger Strip when bar is hidden in Player mode */}
       {!shouldShow && (
         <div
           onMouseEnter={handleZoneEnter}
-          className="fixed top-0 left-1/2 -translate-x-1/2 w-[min(660px,78vw)] h-12 pointer-events-auto"
+          className="fixed inset-x-0 top-0 mx-auto w-[min(680px,78vw)] h-12 pointer-events-auto"
           aria-hidden="true"
         />
       )}
 
-      {/* The 3D Apple VisionOS Glass Island Capsule & Attached Live Search Dropdown */}
+      {/* Crisp Smoked Obsidian Liquid Glass Dock — integer flex centering avoids Chromium subpixel blur */}
       <div
         ref={islandContainerRef}
         onMouseEnter={handleZoneEnter}
         onMouseLeave={handleZoneLeave}
-        className={`relative flex flex-col items-center transition-all duration-300 ease-out ${
+        className={`relative flex flex-col items-center transition-all duration-250 ease-out ${
           shouldShow
-            ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
-            : 'opacity-0 -translate-y-4 scale-95 pointer-events-none'
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 -translate-y-3 pointer-events-none'
         }`}
         style={{ WebkitAppRegion: 'no-drag' } as any}
       >
         <div
-          className="flex items-center gap-3 px-4 py-2 rounded-full bg-gradient-to-br from-white/[0.16] via-white/[0.06] to-white/[0.02] border border-white/25 backdrop-blur-2xl transition-all duration-300 overflow-hidden shadow-2xl"
+          className="relative flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#090c13]/88 border border-white/[0.18] backdrop-blur-md transition-all duration-250 shadow-2xl"
           style={{
             WebkitAppRegion: 'no-drag',
-            isolation: 'isolate',
-            boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.1), inset 0 0 16px 0 rgba(255, 255, 255, 0.06), 0 12px 32px -6px rgba(0, 0, 0, 0.4), 0 0 25px -5px ${dominantColor}35`
+            boxShadow: `inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.72), 0 0 24px -8px ${dominantColor}50`
           } as any}
         >
-          {/* Brand Logo & Logotype with Liquid Glass Styling */}
-          <div className="flex items-center gap-2 pl-1 pr-2.5 py-0.5 border-r border-white/10 select-none">
-            <div className="relative w-6 h-6 rounded-lg overflow-hidden border border-white/30 shadow-md flex-shrink-0 bg-black/60">
+          {/* Crisp Brand Logo & Wordmark */}
+          <div className="flex items-center gap-2 pl-0.5 pr-2.5 py-0.5 border-r border-white/15 select-none">
+            <div className="relative w-6 h-6 rounded-lg overflow-hidden border border-white/25 shadow-sm flex-shrink-0 bg-black">
               <img 
                 src="./logo.png" 
                 alt="Lumen" 
@@ -233,15 +232,14 @@ export const TopDynamicIsland: React.FC<Props> = ({
                 }}
                 className="w-full h-full object-cover" 
               />
-              <div className="absolute inset-0 bg-gradient-to-tr from-cyan-500/20 to-transparent pointer-events-none" />
             </div>
-            <span className="text-xs font-bold tracking-widest uppercase bg-gradient-to-r from-white via-white/90 to-cyan-300 bg-clip-text text-transparent font-outfit hidden sm:inline">
+            <span className="text-[11px] font-bold tracking-[0.2em] uppercase text-white/95 font-outfit hidden sm:inline">
               Lumen
             </span>
           </div>
 
-          {/* Navigation Tabs: Home vs Player vs Playlists */}
-          <div className="flex items-center bg-white/5 border border-white/10 rounded-full p-0.5 gap-1" style={{ WebkitAppRegion: 'no-drag' } as any}>
+          {/* Crisp Segmented Navigation Switcher */}
+          <div className="flex items-center bg-black/45 border border-white/10 rounded-full p-0.5 gap-0.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
             <button
               type="button"
               onClick={() => {
@@ -249,10 +247,10 @@ export const TopDynamicIsland: React.FC<Props> = ({
                 onSelectView('home');
               }}
               style={{ WebkitAppRegion: 'no-drag' } as any}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
                 currentView === 'home'
-                  ? 'bg-white text-black font-bold shadow-md'
-                  : 'text-white/60 hover:text-white'
+                  ? 'bg-white text-[#090c12] font-bold shadow-[0_2px_10px_rgba(255,255,255,0.22)]'
+                  : 'text-white/75 font-medium hover:text-white hover:bg-white/[0.07]'
               }`}
             >
               <Home className="w-3.5 h-3.5" />
@@ -266,10 +264,10 @@ export const TopDynamicIsland: React.FC<Props> = ({
                 onSelectView('player');
               }}
               style={{ WebkitAppRegion: 'no-drag' } as any}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
                 currentView === 'player'
-                  ? 'bg-white text-black font-bold shadow-md'
-                  : 'text-white/60 hover:text-white'
+                  ? 'bg-white text-[#090c12] font-bold shadow-[0_2px_10px_rgba(255,255,255,0.22)]'
+                  : 'text-white/75 font-medium hover:text-white hover:bg-white/[0.07]'
               }`}
               title={isTvEnvironment() ? 'TV Fullscreen Karaoke Stage' : 'Now Playing Player'}
             >
@@ -284,10 +282,10 @@ export const TopDynamicIsland: React.FC<Props> = ({
                 onSelectView('playlist');
               }}
               style={{ WebkitAppRegion: 'no-drag' } as any}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
                 currentView === 'playlist'
-                  ? 'bg-white text-black font-bold shadow-md'
-                  : 'text-white/60 hover:text-white'
+                  ? 'bg-white text-[#090c12] font-bold shadow-[0_2px_10px_rgba(255,255,255,0.22)]'
+                  : 'text-white/75 font-medium hover:text-white hover:bg-white/[0.07]'
               }`}
             >
               <FolderHeart className="w-3.5 h-3.5" />
@@ -323,7 +321,7 @@ export const TopDynamicIsland: React.FC<Props> = ({
                   if (searchQuery.trim().length >= 2) setShowLiveDropdown(true);
                 }}
                 placeholder="Search songs, albums, or artists..."
-                className="w-44 sm:w-60 px-3 py-1 bg-white/10 border border-white/20 rounded-full text-xs text-white placeholder-white/40 focus:outline-none focus:border-lumen-cyan/50"
+                className="w-44 sm:w-60 px-3 py-1 bg-black/50 border border-white/20 rounded-full text-xs text-white placeholder-white/45 focus:outline-none focus:border-lumen-cyan/60"
                 autoFocus
               />
 
@@ -353,7 +351,7 @@ export const TopDynamicIsland: React.FC<Props> = ({
                   setIsSearchOpen(false);
                   setShowLiveDropdown(false);
                 }}
-                className="p-1.5 rounded-full text-white/50 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-white/60 hover:text-white transition-colors cursor-pointer"
                 title="Close Search"
               >
                 <X className="w-3.5 h-3.5" />
@@ -365,7 +363,7 @@ export const TopDynamicIsland: React.FC<Props> = ({
                 onClick={() => {
                   setIsSearchOpen(true);
                 }}
-                className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 hover:bg-white/10 text-xs text-white/70 hover:text-white transition-colors cursor-pointer"
+                className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs text-white/80 hover:text-white transition-colors cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Search songs...</span>

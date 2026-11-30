@@ -5,7 +5,8 @@ import {
   AUTOMIX_ANALYSIS_VERSION,
   buildTrackAnalysisFromPcm,
   extractSpectralFeatures,
-  estimateBpmAndBeatGrid
+  estimateBpmAndBeatGrid,
+  mergeOutroAnalysis
 } from './audioDspAnalyzerLogic';
 import type { TrackAnalysis } from './autoMixTypes';
 
@@ -122,13 +123,23 @@ class AudioAnalyzerServiceClass {
    */
   async analyzeTrack(
     track: Track,
-    options: { resolvedStreamUrl?: string; durationSec?: number; timeoutMs?: number } = {}
+    options: {
+      resolvedStreamUrl?: string;
+      durationSec?: number;
+      timeoutMs?: number;
+      includeOutroTail?: boolean;
+    } = {}
   ): Promise<TrackAnalysis> {
     if (!track?.id) {
       throw new Error('Track ID required for AutoMix analysis');
     }
     const existing = this.getCachedAnalysis(track.id);
-    if (existing && (existing.capability !== 'metadata_only' || !options.resolvedStreamUrl)) {
+    const hasTailMerged = existing && typeof existing.tailAnchorBeatSec === 'number';
+    if (
+      existing &&
+      (existing.capability !== 'metadata_only' || !options.resolvedStreamUrl) &&
+      (!options.includeOutroTail || hasTailMerged)
+    ) {
       return existing;
     }
 
@@ -153,25 +164,47 @@ class AudioAnalyzerServiceClass {
 
         if (isNativeAndroid()) {
           try {
-            const nativeRes = await Promise.race([
-              LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 20 }),
-              new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2800))
-            ]);
-            if (nativeRes && Array.isArray(nativeRes.samples) && nativeRes.samples.length >= 8192) {
-              const pcm = new Float32Array(nativeRes.samples);
-              const analysis = buildTrackAnalysisFromPcm({
-                trackId: track.id,
-                pcmMono: pcm,
-                sampleRate: nativeRes.sampleRate || 11025,
-                knownDurationSec: knownDur,
-                capability: 'partial_stream'
-              });
+            let analysis = existing && existing.capability !== 'metadata_only' ? existing : null;
+            if (!analysis) {
+              const nativeRes = await Promise.race([
+                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 22, startOffsetSec: 0 }),
+                new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2800))
+              ]);
+              if (nativeRes && Array.isArray(nativeRes.samples) && nativeRes.samples.length >= 8192) {
+                analysis = buildTrackAnalysisFromPcm({
+                  trackId: track.id,
+                  pcmMono: new Float32Array(nativeRes.samples),
+                  sampleRate: nativeRes.sampleRate || 11025,
+                  knownDurationSec: knownDur,
+                  capability: knownDur <= 24 ? 'full_pcm' : 'partial_stream'
+                });
+              }
+            }
+
+            if (analysis && options.includeOutroTail && knownDur > 42 && typeof analysis.tailAnchorBeatSec !== 'number') {
+              const tailOffsetSec = Math.max(22, Math.floor(knownDur - 24));
+              const tailRes = await Promise.race([
+                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 22, startOffsetSec: tailOffsetSec }),
+                new Promise<null>((res) => setTimeout(() => res(null), 2200))
+              ]);
+              if (tailRes && Array.isArray(tailRes.samples) && tailRes.samples.length >= 8192) {
+                analysis = mergeOutroAnalysis({
+                  baseAnalysis: analysis,
+                  tailPcm: new Float32Array(tailRes.samples),
+                  sampleRate: tailRes.sampleRate || 11025,
+                  outroStartOffsetSec: tailOffsetSec,
+                  knownDurationSec: knownDur
+                });
+              }
+            }
+
+            if (analysis) {
               return this.saveAnalysis(analysis);
             }
           } catch {
             // Restricted or slow native stream -> fall back cleanly
           }
-          return this.createNeutralMetadataFallback(track, knownDur);
+          return existing || this.createNeutralMetadataFallback(track, knownDur);
         }
 
         // Desktop / Web: bounded Range fetch (~720 KB intro window) decoded through Web Audio API
@@ -211,14 +244,35 @@ class AudioAnalyzerServiceClass {
                     mono[i] += data[i] * inv;
                   }
                 }
-                const capability = isLocalOrBlob && decoded.duration >= knownDur * 0.85 ? 'full_pcm' : 'partial_stream';
-                const analysis = buildTrackAnalysisFromPcm({
+                const isFullBuffer = decoded.duration >= knownDur * 0.85;
+                let analysis = buildTrackAnalysisFromPcm({
                   trackId: track.id,
                   pcmMono: mono,
                   sampleRate: decoded.sampleRate,
                   knownDurationSec: knownDur || decoded.duration,
-                  capability
+                  capability: isFullBuffer ? 'full_pcm' : 'partial_stream'
                 });
+
+                // When the full track is decoded (e.g., local file or small full response), also run true outro tail extraction!
+                if (isFullBuffer && decoded.length > decoded.sampleRate * 42) {
+                  const tailWindowSamples = Math.min(decoded.length, Math.round(decoded.sampleRate * 24));
+                  const tailStartIdx = decoded.length - tailWindowSamples;
+                  const tailMono = new Float32Array(tailWindowSamples);
+                  for (let ch = 0; ch < channels; ch++) {
+                    const data = decoded.getChannelData(ch);
+                    const inv = 1 / channels;
+                    for (let i = 0; i < tailWindowSamples; i++) {
+                      tailMono[i] += data[tailStartIdx + i] * inv;
+                    }
+                  }
+                  analysis = mergeOutroAnalysis({
+                    baseAnalysis: analysis,
+                    tailPcm: tailMono,
+                    sampleRate: decoded.sampleRate,
+                    outroStartOffsetSec: tailStartIdx / decoded.sampleRate,
+                    knownDurationSec: knownDur || decoded.duration
+                  });
+                }
                 return this.saveAnalysis(analysis);
               }
             }
@@ -228,7 +282,7 @@ class AudioAnalyzerServiceClass {
           }
         }
 
-        return this.createNeutralMetadataFallback(track, knownDur);
+        return existing || this.createNeutralMetadataFallback(track, knownDur);
       } finally {
         this.activeCount = Math.max(0, this.activeCount - 1);
         this.inFlight.delete(track.id);

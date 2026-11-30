@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.audiofx.Equalizer;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -61,6 +62,10 @@ public class LumenAutoMixCoordinator {
     private String preparedTrackId = "";
     private Runnable mixTickRunnable = null;
     private Runnable waitReadyTimeoutRunnable = null;
+    @Nullable
+    private Equalizer outgoingMixEq = null;
+    @Nullable
+    private Equalizer incomingMixEq = null;
 
     public LumenAutoMixCoordinator(@NonNull Context context) {
         this.context = context.getApplicationContext();
@@ -122,11 +127,14 @@ public class LumenAutoMixCoordinator {
             final float tempoRatio,
             final boolean preservePitch,
             final float gainCompensationLinear,
+            final boolean enableBassSwapEq,
+            @NonNull final String curveShape,
             @NonNull final Callback callback
     ) {
         final int currentGen = opGen.incrementAndGet();
         mainHandler.post(() -> {
             clearRunnables();
+            releaseMixEqualizers();
 
             boolean reusePrepared = incomingPlayer != null && item.mediaId.equals(preparedTrackId);
             if (!reusePrepared) {
@@ -164,8 +172,15 @@ public class LumenAutoMixCoordinator {
                     final long startTime = System.currentTimeMillis();
                     final long fadeMs = Math.max(800L, Math.min(12000L, durationMs));
                     final float safeGainTrim = Math.max(0.55f, Math.min(1.15f, gainCompensationLinear));
+                    final boolean useDjSCurve = "dj_s_curve".equals(curveShape);
 
                     deckIn.play();
+
+                    if (enableBassSwapEq) {
+                        outgoingMixEq = attachBassSwapEq(outgoingPlayer);
+                        incomingMixEq = attachBassSwapEq(deckIn);
+                        setLowBandAttenuation(incomingMixEq, -1050);
+                    }
 
                     mixTickRunnable = new Runnable() {
                         @Override
@@ -176,7 +191,10 @@ public class LumenAutoMixCoordinator {
                             long elapsed = System.currentTimeMillis() - startTime;
                             float p = Math.min(1.0f, Math.max(0.0f, (float) elapsed / (float) fadeMs));
 
-                            double angle = p * Math.PI * 0.5;
+                            double shaped = useDjSCurve
+                                    ? 0.5 * (1.0 - Math.cos(p * Math.PI))
+                                    : p;
+                            double angle = shaped * Math.PI * 0.5;
                             float outVol = (float) (Math.cos(angle) * masterVolume);
                             float inVol = (float) (Math.sin(angle) * masterVolume * safeGainTrim);
 
@@ -188,6 +206,14 @@ public class LumenAutoMixCoordinator {
                             try {
                                 deckIn.setVolume(Math.max(0f, Math.min(1f, inVol)));
                             } catch (Exception ignored) {}
+
+                            if (enableBassSwapEq) {
+                                int outBassMb = (int) Math.round(-900.0 * Math.min(1.0f, p / 0.62f));
+                                float inSweep = Math.max(0.0f, Math.min(1.0f, (p - 0.14f) / 0.58f));
+                                int inBassMb = (int) Math.round(-1050.0 * (1.0f - inSweep));
+                                setLowBandAttenuation(outgoingMixEq, outBassMb);
+                                setLowBandAttenuation(incomingMixEq, inBassMb);
+                            }
 
                             if (safeTempo != 1.0f && p >= 0.6f) {
                                 float relax = (p - 0.6f) / 0.4f;
@@ -203,6 +229,7 @@ public class LumenAutoMixCoordinator {
 
                             if (p >= 1.0f) {
                                 clearRunnables();
+                                releaseMixEqualizers();
                                 try {
                                     deckIn.setVolume(Math.max(0f, Math.min(1f, masterVolume)));
                                     deckIn.setPlaybackParameters(new PlaybackParameters(1.0f, 1.0f));
@@ -214,7 +241,7 @@ public class LumenAutoMixCoordinator {
                                 preparedMediaItem = null;
                                 callback.onCompleted(promoted, item);
                             } else {
-                                mainHandler.postDelayed(this, 30);
+                                mainHandler.postDelayed(this, 16);
                             }
                         }
                     };
@@ -286,7 +313,47 @@ public class LumenAutoMixCoordinator {
 
     private void cancelInternal(boolean notifyIdle) {
         clearRunnables();
+        releaseMixEqualizers();
         releaseIncomingPlayerOnly();
+    }
+
+    @Nullable
+    private Equalizer attachBassSwapEq(@Nullable ExoPlayer target) {
+        if (target == null) return null;
+        try {
+            int sessionId = target.getAudioSessionId();
+            if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return null;
+            Equalizer eq = new Equalizer(0, sessionId);
+            eq.setEnabled(true);
+            return eq;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void setLowBandAttenuation(@Nullable Equalizer eq, int targetMillibels) {
+        if (eq == null) return;
+        try {
+            short[] range = eq.getBandLevelRange();
+            short minLevel = range != null && range.length >= 2 ? range[0] : -1500;
+            short maxLevel = range != null && range.length >= 2 ? range[1] : 1500;
+            short bands = eq.getNumberOfBands();
+            int clampBand0 = Math.max(minLevel, Math.min(maxLevel, targetMillibels));
+            int clampBand1 = Math.max(minLevel, Math.min(maxLevel, (int) Math.round(targetMillibels * 0.65)));
+            if (bands >= 1) eq.setBandLevel((short) 0, (short) clampBand0);
+            if (bands >= 2) eq.setBandLevel((short) 1, (short) clampBand1);
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseMixEqualizers() {
+        if (outgoingMixEq != null) {
+            try { outgoingMixEq.release(); } catch (Throwable ignored) {}
+            outgoingMixEq = null;
+        }
+        if (incomingMixEq != null) {
+            try { incomingMixEq.release(); } catch (Throwable ignored) {}
+            incomingMixEq = null;
+        }
     }
 
     private void clearTimeoutRunnable() {
@@ -332,13 +399,14 @@ public class LumenAutoMixCoordinator {
     public static PcmAnalysisResult decodeWindowedMonoPcm(
             @NonNull Context ctx,
             @NonNull String url,
-            int maxSeconds
+            int maxSeconds,
+            int startOffsetSec
     ) {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         try {
             Map<String, String> headers = new HashMap<>();
-            headers.put("User-Agent", "Lumen-Android-AutoMix/1.1");
+            headers.put("User-Agent", "Lumen-Android-AutoMix/1.2");
             if (url.startsWith("http://") || url.startsWith("https://")) {
                 extractor.setDataSource(ctx, Uri.parse(url), headers);
             } else {
@@ -359,6 +427,9 @@ public class LumenAutoMixCoordinator {
             if (audioTrackIndex < 0 || audioFormat == null) return null;
 
             extractor.selectTrack(audioTrackIndex);
+            if (startOffsetSec > 0) {
+                extractor.seekTo(startOffsetSec * 1_000_000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+            }
             String mime = audioFormat.getString(MediaFormat.KEY_MIME);
             if (mime == null) return null;
 

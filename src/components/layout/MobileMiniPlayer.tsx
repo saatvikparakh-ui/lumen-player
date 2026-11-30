@@ -6,6 +6,7 @@ import { CoverImage } from '../common/CoverImage';
 import { WatchSoundService } from '../../services/watchSoundService';
 import { RatingAndStatsService } from '../../services/ratingAndStatsService';
 import { MixNextButton } from '../common/MixNextButton';
+import { MixNextStatusHud } from '../common/MixNextStatusHud';
 
 interface Props {
   currentTrack: Track | null;
@@ -111,6 +112,20 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             setIsRatingOpen(false);
           }}
         />
+      )}
+
+      {/* Floating Liquid Glass AutoMix Status HUD docked directly above MobileMiniPlayer */}
+      {!isRatingOpen && (
+        <div
+          className="fixed left-3.5 right-3.5 max-w-sm mx-auto z-[68] pointer-events-none"
+          style={{
+            bottom: isNavVisible
+              ? 'calc(152px + env(safe-area-inset-bottom, 8px))'
+              : 'calc(86px + env(safe-area-inset-bottom, 8px))'
+          }}
+        >
+          <MixNextStatusHud dominantColor={dominantColor} compact />
+        </div>
       )}
 
       {/* Floating Liquid-Glass Rating Panel docked directly ABOVE MobileMiniPlayer */}
@@ -334,7 +349,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
           </button>
 
           {/* Dedicated Lumen AutoMix Mix Next Button directly beside Rate */}
-          <MixNextButton dominantColor={dominantColor} compact />
+          <MixNextButton dominantColor={dominantColor} compact hideInlineTooltip />
 
           <button
             type="button"

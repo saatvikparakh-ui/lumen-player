@@ -1,6 +1,6 @@
 import type { KeyEstimate, PhraseBoundary, TrackAnalysis, AnalysisCapability } from './autoMixTypes';
 
-export const AUTOMIX_ANALYSIS_VERSION = 1;
+export const AUTOMIX_ANALYSIS_VERSION = 2;
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 // Krumhansl-Schmuckler tonal hierarchy templates (rotated cleanly for each root)
@@ -311,9 +311,10 @@ export function estimateBpmAndBeatGrid(
     }
   }
 
-  // Generate beat timestamps extrapolated cleanly across analyzed window (and track duration if needed)
+  // Generate beat timestamps cleanly across analyzed window starting at offsetSec
   const beats: number[] = [];
-  const analyzedSpanEnd = Math.min(durationSec > 0 ? durationSec : n * hopSec, offsetSec + Math.max(n * hopSec, 12));
+  const windowSpanSec = durationSec > 0 ? Math.min(durationSec, Math.max(n * hopSec, 12)) : Math.max(n * hopSec, 12);
+  const analyzedSpanEnd = offsetSec + windowSpanSec;
   const firstBeatSec = offsetSec + bestPhase * hopSec;
 
   // Snap each beat up to +-20ms toward local onset peak in the analyzed region
@@ -501,14 +502,29 @@ export function buildTrackAnalysisFromPcm(params: {
   const energyIntro = introFramesEnd > 0 ? Math.min(1, (introRmsAcc / introFramesEnd) * 3.5) : 0.5;
   const vocalRatioIntro = introFramesEnd > 0 ? Math.min(1, introVocalAcc / introFramesEnd) : 0.4;
 
-  // Estimate introEndSec (point where either vocal/chorus intensity lifts significantly or 8 bars pass)
+  // Estimate introEndSec & openingDropSec (first genuine kick/percussive groove entry inside opening 14s)
   let introEndSec = Math.min(16, durationSec * 0.12);
-  if (tempo.downbeats.length >= 3) {
-    // Pick 4-bar / 8-bar boundary if energy doubles there
+  let openingDropSec = silenceStartSec;
+  const baselineIntroRms = introRmsAcc / Math.max(1, introFramesEnd);
+  if (tempo.downbeats.length >= 2) {
+    // Pick first downbeat inside [silenceStartSec .. 12s] where sub-bass onset & RMS indicate full groove entry
+    for (let i = 0; i < Math.min(tempo.downbeats.length, 6); i++) {
+      const dbTime = tempo.downbeats[i];
+      if (dbTime < silenceStartSec - 0.15 || dbTime > 12.5) continue;
+      const fIdx = Math.round(dbTime / features.hopSec);
+      if (fIdx < features.rmsEnvelope.length) {
+        const localRms = features.rmsEnvelope[fIdx];
+        const localBass = features.bassFlux[fIdx] || 0;
+        if (localRms >= Math.max(0.025, baselineIntroRms * 0.72) && localBass > 0.25) {
+          openingDropSec = Number(dbTime.toFixed(3));
+          break;
+        }
+      }
+    }
     for (let i = 1; i < Math.min(tempo.downbeats.length, 6); i++) {
       const dbTime = tempo.downbeats[i];
       const fIdx = Math.round(dbTime / features.hopSec);
-      if (fIdx < features.rmsEnvelope.length && features.rmsEnvelope[fIdx] > (introRmsAcc / Math.max(1, introFramesEnd)) * 1.25) {
+      if (fIdx < features.rmsEnvelope.length && features.rmsEnvelope[fIdx] > baselineIntroRms * 1.25) {
         introEndSec = dbTime;
         break;
       }
@@ -576,7 +592,154 @@ export function buildTrackAnalysisFromPcm(params: {
     silenceEndSec: Number(silenceEndSec.toFixed(2)),
     energyIntro: Number(energyIntro.toFixed(3)),
     energyOutro: Number(energyOutro.toFixed(3)),
+    openingDropSec,
     capability,
     analyzedAt: Date.now()
   };
+}
+
+/**
+ * Refines an existing TrackAnalysis using a decoded outro tail window so outro energy,
+ * vocal density, trailing silence, and ending beat phase reflect the actual ending of the song.
+ */
+export function mergeOutroAnalysis(params: {
+  baseAnalysis: TrackAnalysis;
+  tailPcm: Float32Array;
+  sampleRate: number;
+  outroStartOffsetSec: number;
+  knownDurationSec: number;
+}): TrackAnalysis {
+  const { baseAnalysis, tailPcm, sampleRate, outroStartOffsetSec, knownDurationSec } = params;
+  if (tailPcm.length < 4096) return baseAnalysis;
+
+  const features = extractSpectralFeatures(tailPcm, sampleRate, 1024, 512);
+  const tailDur = tailPcm.length / Math.max(8000, sampleRate);
+  const tailTempo = estimateBpmAndBeatGrid(
+    features.bassFlux,
+    features.totalFlux,
+    features.hopSec,
+    tailDur,
+    outroStartOffsetSec
+  );
+
+  // Measure real trailing non-silent point (-46 dBFS)
+  let silenceEndSec = knownDurationSec;
+  for (let f = features.rmsEnvelope.length - 1; f >= 0; f--) {
+    if (features.rmsEnvelope[f] >= 0.005) {
+      silenceEndSec = Math.min(knownDurationSec, Number((outroStartOffsetSec + (f + 1) * features.hopSec).toFixed(3)));
+      break;
+    }
+  }
+
+  // Average RMS & vocal activity across last 12s before trailing silence
+  const activeTailEndFrame = Math.max(
+    1,
+    Math.min(features.rmsEnvelope.length, Math.round((silenceEndSec - outroStartOffsetSec) / features.hopSec))
+  );
+  const lookbackStart = Math.max(0, activeTailEndFrame - Math.round(12 / features.hopSec));
+  let rmsAcc = 0;
+  let vocAcc = 0;
+  let cnt = 0;
+  for (let f = lookbackStart; f < activeTailEndFrame; f++) {
+    rmsAcc += features.rmsEnvelope[f];
+    vocAcc += features.vocalLikelihood[f];
+    cnt++;
+  }
+  const energyOutro = cnt > 0 ? Math.min(1, (rmsAcc / cnt) * 3.5) : baseAnalysis.energyOutro;
+  const vocalRatioOutro = cnt > 0 ? Math.min(1, vocAcc / cnt) : baseAnalysis.vocalRatioOutro;
+
+  // Locate natural outro drop / low-vocal transition entry in the decoded tail window
+  let bestOutroStartSec = Math.max(outroStartOffsetSec, silenceEndSec - 18);
+  if (tailTempo.downbeats.length >= 2) {
+    for (const db of tailTempo.downbeats) {
+      const f = Math.round((db - outroStartOffsetSec) / features.hopSec);
+      if (f >= 0 && f < features.vocalLikelihood.length) {
+        const tailMargin = silenceEndSec - db;
+        if (tailMargin >= 7.0 && tailMargin <= 24.0 && features.vocalLikelihood[f] < 0.48) {
+          bestOutroStartSec = Number(db.toFixed(2));
+          break;
+        }
+      }
+    }
+  }
+
+  // Merge exact measured tail beats without extrapolation drift
+  const keptHeadBeats = baseAnalysis.beats.filter((b) => b < outroStartOffsetSec - 0.15);
+  const keptHeadDownbeats = baseAnalysis.downbeats.filter((b) => b < outroStartOffsetSec - 0.15);
+  const mergedBeats = tailTempo.beats.length >= 3 ? [...keptHeadBeats, ...tailTempo.beats] : baseAnalysis.beats;
+  const mergedDownbeats = tailTempo.downbeats.length >= 1 ? [...keptHeadDownbeats, ...tailTempo.downbeats] : baseAnalysis.downbeats;
+
+  const updatedPhrases = baseAnalysis.phrases.filter((p) => p.label !== 'outro_start');
+  updatedPhrases.push({
+    timeSec: bestOutroStartSec,
+    label: 'outro_start',
+    confidence: tailTempo.confidence > 0.35 ? 0.85 : 0.68
+  });
+
+  return {
+    ...baseAnalysis,
+    bpm: baseAnalysis.bpm || tailTempo.bpm,
+    tempoConfidence: Math.max(baseAnalysis.tempoConfidence, tailTempo.confidence),
+    beats: mergedBeats,
+    downbeats: mergedDownbeats,
+    phrases: updatedPhrases,
+    vocalRatioOutro: Number(vocalRatioOutro.toFixed(3)),
+    energyOutro: Number(energyOutro.toFixed(3)),
+    outroStartSec: bestOutroStartSec,
+    silenceEndSec,
+    tailAnchorBeatSec: tailTempo.downbeats[0] ?? tailTempo.beats[0],
+    analyzedAt: Date.now()
+  };
+}
+
+/**
+ * Finds the next exact kick/onset beat timestamp inside [minTargetSec, maxTargetSec]
+ * anchored to a live AnalyserNode capture around captureEndPosSec.
+ */
+export function estimateLiveNextBeatSec(params: {
+  livePcm: Float32Array;
+  sampleRate: number;
+  captureEndPosSec: number;
+  knownBpm: number | null;
+  minTargetSec: number;
+  maxTargetSec: number;
+}): number | null {
+  const { livePcm, sampleRate, captureEndPosSec, knownBpm, minTargetSec, maxTargetSec } = params;
+  if (livePcm.length < 2048) return null;
+
+  const capDur = livePcm.length / Math.max(8000, sampleRate);
+  const capStartSec = Math.max(0, captureEndPosSec - capDur);
+  const feat = extractSpectralFeatures(livePcm, sampleRate, 1024, 256);
+  const tempoRes = capDur >= 4.0
+    ? estimateBpmAndBeatGrid(feat.bassFlux, feat.totalFlux, feat.hopSec, capDur, capStartSec)
+    : { bpm: null, confidence: 0, beats: [] as number[], downbeats: [] as number[] };
+
+  const bpm = tempoRes.bpm || knownBpm;
+  if (!bpm) return null;
+
+  const period = 60 / bpm;
+  let anchor = tempoRes.downbeats[tempoRes.downbeats.length - 1] ?? tempoRes.beats[tempoRes.beats.length - 1];
+  if (typeof anchor !== 'number') {
+    // Phase-fold peak onset energy against the known BPM period over the short live capture
+    let maxIdx = 0;
+    let maxVal = -1;
+    for (let i = 0; i < feat.bassFlux.length; i++) {
+      const val = feat.bassFlux[i] * 0.65 + feat.totalFlux[i] * 0.35;
+      if (val > maxVal) {
+        maxVal = val;
+        maxIdx = i;
+      }
+    }
+    if (maxVal <= 0.03) return null;
+    anchor = capStartSec + maxIdx * feat.hopSec;
+  }
+
+  let t = anchor;
+  while (t < minTargetSec) {
+    t += period;
+  }
+  if (t <= maxTargetSec) {
+    return Number(t.toFixed(3));
+  }
+  return null;
 }

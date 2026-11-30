@@ -70,11 +70,14 @@ export interface LumenAudioPluginInterface {
     tempoRatio: number;
     preservePitch: boolean;
     gainCompensationLinear: number;
+    enableBassSwapEq?: boolean;
+    curveShape?: 'dj_s_curve' | 'equal_power' | 'short_clean';
   }): Promise<{ started: boolean }>;
   cancelAutoMixTransition(): Promise<{ cancelled: boolean }>;
   analyzeTrackAudio(options: {
     url: string;
     maxSeconds?: number;
+    startOffsetSec?: number;
   }): Promise<{ sampleRate: number; samples: number[] }>;
 
   addListener(

@@ -9,6 +9,7 @@ interface Props {
   dominantColor?: string;
   compact?: boolean;
   showLabel?: boolean;
+  hideInlineTooltip?: boolean;
 }
 
 /**
@@ -39,7 +40,8 @@ const AutoMixWavesIcon: React.FC<{ className?: string; animated?: boolean }> = (
 export const MixNextButton: React.FC<Props> = ({
   dominantColor = '#06b6d4',
   compact = false,
-  showLabel = false
+  showLabel = false,
+  hideInlineTooltip = false
 }) => {
   const [snap, setSnap] = useState<AutoMixSnapshot>(() => LumenAutoMixService.getMixSnapshot());
   const [showTooltip, setShowTooltip] = useState(false);
@@ -143,8 +145,8 @@ export const MixNextButton: React.FC<Props> = ({
         )}
       </button>
 
-      {/* Subtle hover status / explanation tooltip on Desktop */}
-      {showTooltip && (
+      {/* Subtle hover status / explanation tooltip when not rendered inside clipped containers */}
+      {!hideInlineTooltip && showTooltip && (
         <div
           className="hidden sm:block pointer-events-none absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 z-[90] w-max max-w-[230px] px-2.5 py-1.5 rounded-xl bg-black/90 border border-white/15 backdrop-blur-2xl text-[10px] text-white/90 shadow-xl"
         >

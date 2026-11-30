@@ -513,6 +513,8 @@ public class LumenAudioPlugin extends Plugin {
         final float tempoRatio = getNumberFloat(call, "tempoRatio", 1.0f);
         final boolean preservePitch = Boolean.TRUE.equals(call.getBoolean("preservePitch", true));
         final float gainComp = getNumberFloat(call, "gainCompensationLinear", 1.0f);
+        final boolean enableBassSwapEq = Boolean.TRUE.equals(call.getBoolean("enableBassSwapEq", true));
+        final String curveShape = call.getString("curveShape", "equal_power");
 
         if (url == null || url.isEmpty()) {
             JSObject ret = new JSObject();
@@ -523,7 +525,7 @@ public class LumenAudioPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
             if (service != null) {
-                service.executeAutoMixTransition(trackId, url, title, artist, album, artworkUrl, entryPositionMs, durationMs, tempoRatio, preservePitch, gainComp);
+                service.executeAutoMixTransition(trackId, url, title, artist, album, artworkUrl, entryPositionMs, durationMs, tempoRatio, preservePitch, gainComp, enableBassSwapEq, curveShape);
                 JSObject ret = new JSObject();
                 ret.put("started", true);
                 call.resolve(ret);
@@ -552,6 +554,7 @@ public class LumenAudioPlugin extends Plugin {
     public void analyzeTrackAudio(PluginCall call) {
         final String url = call.getString("url");
         final int maxSeconds = Math.max(8, Math.min(25, (int) getNumberLong(call, "maxSeconds", 18L)));
+        final int startOffsetSec = Math.max(0, (int) getNumberLong(call, "startOffsetSec", 0L));
         if (url == null || url.isEmpty()) {
             JSObject ret = new JSObject();
             ret.put("sampleRate", 11025);
@@ -561,7 +564,7 @@ public class LumenAudioPlugin extends Plugin {
         }
         new Thread(() -> {
             LumenAutoMixCoordinator.PcmAnalysisResult pcm =
-                    LumenAutoMixCoordinator.decodeWindowedMonoPcm(getContext(), url, maxSeconds);
+                    LumenAutoMixCoordinator.decodeWindowedMonoPcm(getContext(), url, maxSeconds, startOffsetSec);
             JSObject ret = new JSObject();
             JSArray arr = new JSArray();
             if (pcm != null && pcm.samples != null) {

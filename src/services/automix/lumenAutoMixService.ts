@@ -3,6 +3,7 @@ import { AudioEngine } from '../audioEngine';
 import { resolveApiUrl } from '../apiConfig';
 import { LumenAudio, isNativeAndroid } from '../nativeAudioBridge';
 import { AudioAnalyzerService } from './audioAnalyzerService';
+import { estimateLiveNextBeatSec } from './audioDspAnalyzerLogic';
 import { planAutoMixTransition } from './autoMixTransitionPlanner';
 import type {
   AutoMixCapabilities,
@@ -103,14 +104,22 @@ class LumenAutoMixController {
       if (this.isBusyState(this.snap.state)) return;
 
       const remaining = durSec - posSec;
-      // 18s before end: pre-warm next track analysis & stream resolution quietly
+      // 18s before end: pre-warm incoming analysis + tail phase + idle deck buffer quietly
       if (remaining <= 18 && remaining > 9 && this.autoPrepareTrackId !== track.id && !AudioEngine.getDataSaver()) {
         this.autoPrepareTrackId = track.id;
+        void AudioAnalyzerService.analyzeTrack(track, {
+          resolvedStreamUrl: track.streamUrl,
+          durationSec: durSec,
+          includeOutroTail: true
+        }).catch(() => {});
         const upcoming = AudioEngine.peekNextTrack();
         if (upcoming) {
           void AudioEngine.resolveTrackStreamForAutoMix(upcoming).then((resolved) => {
             if (resolved?.streamUrl) {
               void AudioAnalyzerService.analyzeTrack(upcoming, { resolvedStreamUrl: resolved.streamUrl }).catch(() => {});
+              if (!isNativeAndroid()) {
+                AudioEngine.prewarmDesktopNextDeck(resolved.streamUrl, 0, 1.0, true);
+              }
             }
           });
         }
@@ -202,7 +211,7 @@ class LumenAutoMixController {
       error: state === 'ERROR' ? message : null
     });
     this.statusResetTimer = setTimeout(() => {
-      if (this.snap.state === state) {
+        if (this.snap.state === state) {
         this.emit({
           state: 'IDLE',
           mode: null,
@@ -214,7 +223,12 @@ class LumenAutoMixController {
           strategy: null,
           progress: 0,
           statusMessage: null,
-          error: null
+          error: null,
+          outgoingBpm: null,
+          incomingBpm: null,
+          outgoingCamelot: null,
+          incomingCamelot: null,
+          tempoMatchPct: 0
         });
       }
     }, durationMs);
@@ -376,18 +390,21 @@ class LumenAutoMixController {
       const caps = await this.getCapabilities();
       const { positionSec, durationSec } = AudioEngine.getActivePositionAndDuration();
 
-      // 2. Analyze outgoing and incoming audio (using cache + bounded range decode + live fallback)
+      // 2. Analyze outgoing (including tail phase/outro density) and incoming intro concurrently
       const [outAnalysisRaw, inAnalysis] = await Promise.all([
         (async (): Promise<TrackAnalysis> => {
           const cached = AudioAnalyzerService.getCachedAnalysis(outgoing.id);
-          if (cached && cached.capability !== 'metadata_only') return cached;
+          if (cached && cached.capability !== 'metadata_only' && typeof cached.tailAnchorBeatSec === 'number') {
+            return cached;
+          }
           const decoded = await AudioAnalyzerService.analyzeTrack(outgoing, {
             resolvedStreamUrl: outgoing.streamUrl,
             durationSec,
-            timeoutMs: mode === 'manual' ? 1400 : 2500
+            timeoutMs: mode === 'manual' ? 1400 : 2500,
+            includeOutroTail: true
           });
           if (decoded.capability !== 'metadata_only') return decoded;
-          const live = await AudioEngine.sampleLiveTimeDomainBuffer(4096);
+          const live = await AudioEngine.sampleLiveTimeDomainBuffer(8192);
           if (live) {
             return AudioAnalyzerService.analyzeLiveTimeDomainSnapshot(outgoing, live.samples, live.sampleRate, durationSec);
           }
@@ -423,15 +440,43 @@ class LumenAutoMixController {
           beatMatching: AudioEngine.getAutomixBeatMatch(),
           tempoAdjustment: AudioEngine.getAutomixTempoAdjust(),
           maxTempoPercent: 3.0,
-          crossfadeFallbackSec: AudioEngine.getCrossfade() || 4
+          crossfadeFallbackSec: AudioEngine.getCrossfade() || 4.8
         },
         capabilities: caps
       });
 
+      // Live real-time phase lock on Desktop when partial/uncertain outro phase exists
+      if (!isNativeAndroid() && plan.strategy === 'beat_matched_blend') {
+        const liveBuf = await AudioEngine.sampleLiveTimeDomainBuffer(16384);
+        const nowTiming = AudioEngine.getActivePositionAndDuration();
+        if (liveBuf && nowTiming.positionSec > 0) {
+          const snappedLiveBeat = estimateLiveNextBeatSec({
+            livePcm: liveBuf.samples,
+            sampleRate: liveBuf.sampleRate,
+            captureEndPosSec: nowTiming.positionSec,
+            knownBpm: outAnalysisRaw.bpm,
+            minTargetSec: nowTiming.positionSec + 0.18,
+            maxTargetSec: Math.min(effectiveDur - plan.durationSec - 0.15, nowTiming.positionSec + 2.5)
+          });
+          if (snappedLiveBeat !== null) {
+            plan.triggerAtOutgoingSec = snappedLiveBeat;
+            plan.outgoingEndSec = Number(Math.min(effectiveDur, snappedLiveBeat + plan.durationSec).toFixed(3));
+            plan.beatAligned = true;
+          }
+        }
+      }
+
+      const tempoMatchPct = plan.tempoRatio !== 1 ? Number(((plan.tempoRatio - 1) * 100).toFixed(1)) : 0;
+
       this.emit({
         strategy: plan.strategy,
         lastPlan: plan,
-        reason: plan.reason
+        reason: plan.reason,
+        outgoingBpm: plan.bpmA ?? outAnalysisRaw.bpm ?? null,
+        incomingBpm: plan.bpmB ?? inAnalysis.bpm ?? null,
+        outgoingCamelot: plan.keyA ?? outAnalysisRaw.key?.camelot ?? null,
+        incomingCamelot: plan.keyB ?? inAnalysis.key?.camelot ?? null,
+        tempoMatchPct
       });
 
       // Preserve gapless album flow in automatic mode -> let natural player gapless handle it cleanly
@@ -440,22 +485,51 @@ class LumenAutoMixController {
         return { ok: true, state: 'IDLE', plan, reason: plan.reason };
       }
 
-      // If crossfade fallback is disabled AND strategy had to degrade purely to unanalyzed crossfade,
-      // manual Mix Next still delivers a crisp short clean transition rather than doing nothing.
-      const leadWaitSec = Math.max(0, plan.triggerAtOutgoingSec - currentPos);
+      // Immediately pre-buffer and pre-seek Deck B while waiting for beat alignment
+      const fullIncomingUrl = resolveApiUrl(resolvedIncoming.streamUrl);
+      if (isNativeAndroid()) {
+        void LumenAudio.prepareAutoMixDeck({
+          trackId: incoming.id,
+          url: fullIncomingUrl,
+          title: incoming.title || 'Unknown Title',
+          artist: incoming.artist || 'Unknown Artist',
+          album: incoming.album || 'Lumen Hi-Fi',
+          artworkUrl: incoming.artworkUrl ? resolveApiUrl(incoming.artworkUrl) : '',
+          entryPositionMs: Math.round(plan.incomingEntrySec * 1000),
+          tempoRatio: plan.tempoRatio,
+          preservePitch: plan.preservePitch
+        }).catch(() => {});
+      } else {
+        AudioEngine.prewarmDesktopNextDeck(
+          resolvedIncoming.streamUrl,
+          plan.incomingEntrySec,
+          plan.tempoRatio,
+          plan.preservePitch
+        );
+      }
 
-      if (leadWaitSec > 0.15) {
+      const latestTiming = AudioEngine.getActivePositionAndDuration();
+      const latestPos = latestTiming.positionSec || currentPos;
+      const leadWaitSec = Math.max(0, plan.triggerAtOutgoingSec - latestPos);
+
+      // Hold slightly above exact trigger so Desktop AudioContext can schedule the remaining <= 180ms sample-accurately
+      const desktopLookaheadSec = isNativeAndroid() ? 0.03 : 0.16;
+      if (leadWaitSec > desktopLookaheadSec + 0.06) {
         this.emit({
           state: 'WAITING_FOR_BEAT',
           statusMessage:
             plan.beatAligned
-              ? `Locking beat (${plan.durationSec}s mix)...`
+              ? `Syncing downbeat (${plan.durationSec}s)...`
               : mode === 'manual'
-                ? `Starting mix (${plan.durationSec}s)...`
+                ? `Cuing mix (${plan.durationSec}s)...`
                 : null
         });
 
-        const waitedOk = await this.waitForTargetPosition(opId, plan.triggerAtOutgoingSec, mode === 'manual' ? 3.4 : 10.5);
+        const waitedOk = await this.waitForTargetPosition(
+          opId,
+          Math.max(latestPos, plan.triggerAtOutgoingSec - desktopLookaheadSec),
+          mode === 'manual' ? 3.2 : 10.5
+        );
         if (!waitedOk || opId !== this.operationId) {
           return { ok: false, state: 'CANCELLED', reason: 'Cancelled while waiting for beat boundary' };
         }
@@ -476,7 +550,6 @@ class LumenAutoMixController {
       if (isNativeAndroid()) {
         this.pendingNativeIncomingTrack = incoming;
         const gainLinear = Math.min(1.15, Math.max(0.58, Math.pow(10, plan.gainCompensationDb / 20)));
-        const fullIncomingUrl = resolveApiUrl(resolvedIncoming.streamUrl);
         const fullArtworkUrl = incoming.artworkUrl ? resolveApiUrl(incoming.artworkUrl) : '';
 
         const started = await LumenAudio.executeAutoMixTransition({
@@ -490,23 +563,28 @@ class LumenAutoMixController {
           durationMs: Math.round(plan.durationSec * 1000),
           tempoRatio: plan.tempoRatio,
           preservePitch: plan.preservePitch,
-          gainCompensationLinear: gainLinear
+          gainCompensationLinear: gainLinear,
+          enableBassSwapEq: plan.outgoingBassCutDb < -1,
+          curveShape: plan.curveShape
         });
 
         if (!started?.started) {
           this.pendingNativeIncomingTrack = null;
-          // Honest safe fallback to normal next track if native coordinator could not initialize second deck
           AudioEngine.next();
           this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
         }
         return { ok: true, state: 'MIXING', plan, reason: plan.reason };
       }
 
+      const finalTiming = AudioEngine.getActivePositionAndDuration();
+      const scheduleDelaySec = Math.max(0.025, Math.min(0.32, plan.triggerAtOutgoingSec - (finalTiming.positionSec || latestPos)));
+
       // Desktop / Web Dual-Deck Web Audio Scheduled Mix
       await AudioEngine.executeDesktopAutoMixTransition({
         incomingTrack: incoming,
         resolvedUrl: resolvedIncoming.streamUrl,
         plan,
+        scheduleDelaySec,
         onProgress: (p) => {
           if (opId === this.operationId) {
             this.emit({ progress: p });
@@ -549,14 +627,14 @@ class LumenAutoMixController {
           return;
         }
         const { positionSec } = AudioEngine.getActivePositionAndDuration();
-        if (positionSec >= targetSec - 0.04 || Date.now() - startMs >= maxWaitMs) {
+        if (positionSec >= targetSec - 0.015 || Date.now() - startMs >= maxWaitMs) {
           if (this.waitTimer) clearInterval(this.waitTimer);
           this.waitTimer = null;
           resolve(true);
         }
       };
 
-      this.waitTimer = setInterval(check, 50);
+      this.waitTimer = setInterval(check, 14);
       check();
     });
   }

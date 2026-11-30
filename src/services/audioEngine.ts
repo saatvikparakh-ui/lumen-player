@@ -40,6 +40,8 @@ export class AudioEngine {
   private static gainB: GainNode | null = null;
   private static mixEqA: BiquadFilterNode | null = null;
   private static mixEqB: BiquadFilterNode | null = null;
+  private static mixHpfA: BiquadFilterNode | null = null;
+  private static mixHpfB: BiquadFilterNode | null = null;
   private static clarityFilters: BiquadFilterNode[] = [];
   private static eqFilters: BiquadFilterNode[] = [];
   private static compressorNode: DynamicsCompressorNode | null = null;
@@ -424,18 +426,30 @@ export class AudioEngine {
 
       this.mixEqA = this.ctx.createBiquadFilter();
       this.mixEqA.type = 'lowshelf';
-      this.mixEqA.frequency.value = 115;
+      this.mixEqA.frequency.value = 130;
       this.mixEqA.gain.value = 0;
 
       this.mixEqB = this.ctx.createBiquadFilter();
       this.mixEqB.type = 'lowshelf';
-      this.mixEqB.frequency.value = 115;
+      this.mixEqB.frequency.value = 130;
       this.mixEqB.gain.value = 0;
+
+      this.mixHpfA = this.ctx.createBiquadFilter();
+      this.mixHpfA.type = 'highpass';
+      this.mixHpfA.frequency.value = 20;
+      this.mixHpfA.Q.value = 0.65;
+
+      this.mixHpfB = this.ctx.createBiquadFilter();
+      this.mixHpfB.type = 'highpass';
+      this.mixHpfB.frequency.value = 20;
+      this.mixHpfB.Q.value = 0.65;
 
       this.sourceNodeA.connect(this.gainA);
       this.sourceNodeB.connect(this.gainB);
       this.gainA.connect(this.mixEqA);
       this.gainB.connect(this.mixEqB);
+      this.mixEqA.connect(this.mixHpfA);
+      this.mixEqB.connect(this.mixHpfB);
 
       // 1a. Studio Clarity Mastering Stage (Spotify-Premium warm sub-bass, vocal presence & silky air)
       const clarityLow = this.ctx.createBiquadFilter();
@@ -474,9 +488,9 @@ export class AudioEngine {
         return filter;
       });
 
-      // Connect both deck transition EQs into Studio Clarity -> 10-Band EQ
-      this.mixEqA.connect(clarityLow);
-      this.mixEqB.connect(clarityLow);
+      // Connect both deck transition filter chains into Studio Clarity -> 10-Band EQ
+      this.mixHpfA.connect(clarityLow);
+      this.mixHpfB.connect(clarityLow);
       clarityHigh.connect(this.eqFilters[0]);
 
       for (let i = 0; i < this.eqFilters.length - 1; i++) {
@@ -2666,12 +2680,43 @@ export class AudioEngine {
   }
 
   /**
-   * Executes a sample-accurate Web Audio dual-deck equal-power + EQ-swap transition on Desktop.
+   * Pre-buffers and pre-seeks the idle HTML5 Audio deck ahead of an upcoming beat-locked transition
+   * so clicking Mix Next or triggering Automatic AutoMix starts with near-zero buffering latency.
+   */
+  static prewarmDesktopNextDeck(resolvedUrl: string, entrySec = 0, tempoRatio = 1.0, preservePitch = true): void {
+    if (isNativeAndroid() || !resolvedUrl) return;
+    this.init();
+    const incomingDeckId: 'A' | 'B' = this.activeDeck === 'A' ? 'B' : 'A';
+    const incomingAudio = incomingDeckId === 'A' ? this.audioA : this.audioB;
+    const fullUrl = resolveApiUrl(resolvedUrl);
+
+    if (incomingAudio.src !== fullUrl) {
+      incomingAudio.src = fullUrl;
+    }
+    incomingAudio.preload = 'auto';
+    incomingAudio.playbackRate = preservePitch ? tempoRatio : 1.0;
+    incomingAudio.defaultPlaybackRate = 1.0;
+    (incomingAudio as any).preservesPitch = preservePitch;
+    (incomingAudio as any).mozPreservesPitch = preservePitch;
+    (incomingAudio as any).webkitPreservesPitch = preservePitch;
+    try {
+      if (entrySec > 0 && Math.abs(incomingAudio.currentTime - entrySec) > 0.4) {
+        incomingAudio.currentTime = entrySec;
+      }
+    } catch {
+      // Wait for metadata load
+    }
+  }
+
+  /**
+   * Executes a sample-accurate Web Audio dual-deck transition on Desktop with
+   * equal-power / S-curve volume shaping, bass-swap EQ, and high-pass tail clearing.
    */
   static async executeDesktopAutoMixTransition(params: {
     incomingTrack: Track;
     resolvedUrl: string;
     plan: AutoMixPlan;
+    scheduleDelaySec?: number;
     onProgress: (progress: number) => void;
     onMetadataHandoff: (incoming: Track) => void;
     onComplete: () => void;
@@ -2681,7 +2726,7 @@ export class AudioEngine {
     this.setupAudioContext();
     this.cancelDesktopAutoMixTransition();
 
-    const { incomingTrack, resolvedUrl, plan, onProgress, onMetadataHandoff, onComplete, onCancelOrError } = params;
+    const { incomingTrack, resolvedUrl, plan, scheduleDelaySec = 0.03, onProgress, onMetadataHandoff, onComplete, onCancelOrError } = params;
     const gen = this.playGenerationId;
 
     const outgoingDeckId = this.activeDeck;
@@ -2692,6 +2737,8 @@ export class AudioEngine {
     const incomingGain = incomingDeckId === 'A' ? this.gainA : this.gainB;
     const outgoingMixEq = outgoingDeckId === 'A' ? this.mixEqA : this.mixEqB;
     const incomingMixEq = incomingDeckId === 'A' ? this.mixEqA : this.mixEqB;
+    const outgoingMixHpf = outgoingDeckId === 'A' ? this.mixHpfA : this.mixHpfB;
+    const incomingMixHpf = incomingDeckId === 'A' ? this.mixHpfA : this.mixHpfB;
 
     const fullIncomingUrl = resolveApiUrl(resolvedUrl);
     if (incomingAudio.src !== fullIncomingUrl) {
@@ -2764,24 +2811,39 @@ export class AudioEngine {
           outgoingMixEq.gain.setValueAtTime(0, now);
           incomingMixEq.gain.setValueAtTime(0, now);
         }
+        if (outgoingMixHpf && incomingMixHpf) {
+          outgoingMixHpf.frequency.cancelScheduledValues(now);
+          incomingMixHpf.frequency.cancelScheduledValues(now);
+          outgoingMixHpf.frequency.setValueAtTime(20, now);
+          incomingMixHpf.frequency.setValueAtTime(20, now);
+        }
       }
     };
+
+    const startOffset = Math.max(0.02, Math.min(0.45, scheduleDelaySec));
 
     if (this.ctx && outgoingGain && incomingGain) {
       if (this.ctx.state === 'suspended') {
         await this.ctx.resume().catch(() => {});
       }
-      const steps = 64;
+      const steps = 96;
       const outCurve = new Float32Array(steps);
       const inCurve = new Float32Array(steps);
       for (let i = 0; i < steps; i++) {
         const u = i / (steps - 1);
-        // True equal-power curve with mild peak protection at midpoint overlap
-        outCurve[i] = Math.cos(u * Math.PI * 0.5);
-        inCurve[i] = Math.sin(u * Math.PI * 0.5) * gainLinearTrim;
+        if (plan.curveShape === 'dj_s_curve') {
+          // Smooth raised-cosine S-curve blend for natural texture & phrase transitions
+          const s = 0.5 * (1 - Math.cos(u * Math.PI));
+          outCurve[i] = Math.cos(s * Math.PI * 0.5);
+          inCurve[i] = Math.sin(s * Math.PI * 0.5) * gainLinearTrim;
+        } else {
+          // True constant-power crossover curve
+          outCurve[i] = Math.cos(u * Math.PI * 0.5);
+          inCurve[i] = Math.sin(u * Math.PI * 0.5) * gainLinearTrim;
+        }
       }
 
-      const startAudioTime = this.ctx.currentTime + 0.03;
+      const startAudioTime = this.ctx.currentTime + startOffset;
       outgoingGain.gain.cancelScheduledValues(this.ctx.currentTime);
       outgoingGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
       outgoingGain.gain.setValueCurveAtTime(outCurve, startAudioTime, fadeSec);
@@ -2793,15 +2855,40 @@ export class AudioEngine {
       if (outgoingMixEq && incomingMixEq) {
         outgoingMixEq.gain.cancelScheduledValues(this.ctx.currentTime);
         outgoingMixEq.gain.setValueAtTime(0, this.ctx.currentTime);
-        outgoingMixEq.gain.linearRampToValueAtTime(plan.outgoingBassCutDb, startAudioTime + fadeSec * 0.65);
+        outgoingMixEq.gain.setValueAtTime(0, startAudioTime);
+        outgoingMixEq.gain.linearRampToValueAtTime(plan.outgoingBassCutDb, startAudioTime + fadeSec * 0.58);
 
         incomingMixEq.gain.cancelScheduledValues(this.ctx.currentTime);
         incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, this.ctx.currentTime);
-        incomingMixEq.gain.linearRampToValueAtTime(0, startAudioTime + fadeSec * 0.85);
+        incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, startAudioTime + fadeSec * 0.14);
+        incomingMixEq.gain.linearRampToValueAtTime(0, startAudioTime + fadeSec * 0.72);
+      }
+
+      if (outgoingMixHpf && incomingMixHpf) {
+        incomingMixHpf.frequency.cancelScheduledValues(this.ctx.currentTime);
+        incomingMixHpf.frequency.setValueAtTime(20, this.ctx.currentTime);
+
+        outgoingMixHpf.frequency.cancelScheduledValues(this.ctx.currentTime);
+        outgoingMixHpf.frequency.setValueAtTime(20, this.ctx.currentTime);
+        if (plan.outgoingHighPassHz > 40) {
+          outgoingMixHpf.frequency.setValueAtTime(28, startAudioTime + fadeSec * 0.18);
+          outgoingMixHpf.frequency.exponentialRampToValueAtTime(
+            Math.max(40, Math.min(400, plan.outgoingHighPassHz)),
+            startAudioTime + fadeSec * 0.85
+          );
+        }
       }
       incomingAudio.volume = this.userVolume;
     } else {
       incomingAudio.volume = 0.01;
+    }
+
+    if (startOffset > 0.04) {
+      await new Promise((res) => setTimeout(res, Math.round(startOffset * 1000)));
+    }
+    if (cancelled || gen !== this.playGenerationId) {
+      onCancelOrError('Transition cancelled');
+      return;
     }
 
     try {
@@ -2886,6 +2973,10 @@ export class AudioEngine {
           if (outgoingMixEq && incomingMixEq) {
             outgoingMixEq.gain.setValueAtTime(0, now);
             incomingMixEq.gain.setValueAtTime(0, now);
+          }
+          if (outgoingMixHpf && incomingMixHpf) {
+            outgoingMixHpf.frequency.setValueAtTime(20, now);
+            incomingMixHpf.frequency.setValueAtTime(20, now);
           }
         }
         this.activeAutoMixCleanup = null;

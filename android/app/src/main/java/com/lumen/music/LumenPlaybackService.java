@@ -1186,13 +1186,18 @@ public class LumenPlaybackService extends MediaSessionService {
             long durationMs,
             float tempoRatio,
             boolean preservePitch,
-            float gainCompensationLinear
+            float gainCompensationLinear,
+            boolean enableBassSwapEq,
+            String curveShape
     ) {
         if (autoMixCoordinator == null || url == null || url.isEmpty()) {
             if (LumenAudioPlugin.getInstance() != null) {
                 LumenAudioPlugin.getInstance().notifyAutoMixEvent("error", 0f, trackId, "Invalid incoming stream");
             }
             return;
+        }
+        if (enableBassSwapEq) {
+            releaseStudioClarityAudioFx();
         }
         final MediaItem incomingItem = buildMediaItem(trackId, url, title, artist, album, artworkUrl);
         autoMixCoordinator.executeTransition(
@@ -1204,6 +1209,8 @@ public class LumenPlaybackService extends MediaSessionService {
                 tempoRatio,
                 preservePitch,
                 gainCompensationLinear,
+                enableBassSwapEq,
+                curveShape != null ? curveShape : "equal_power",
                 new LumenAutoMixCoordinator.Callback() {
                     @Override
                     public void onProgress(float progress) {
@@ -1219,6 +1226,7 @@ public class LumenPlaybackService extends MediaSessionService {
 
                     @Override
                     public void onCancelled() {
+                        applyStudioClarityAudioFx();
                         if (LumenAudioPlugin.getInstance() != null) {
                             LumenAudioPlugin.getInstance().notifyAutoMixEvent("cancelled", 0f, trackId, "Cancelled");
                         }
@@ -1226,6 +1234,7 @@ public class LumenPlaybackService extends MediaSessionService {
 
                     @Override
                     public void onError(String message) {
+                        applyStudioClarityAudioFx();
                         if (LumenAudioPlugin.getInstance() != null) {
                             LumenAudioPlugin.getInstance().notifyAutoMixEvent("error", 0f, trackId, message);
                         }

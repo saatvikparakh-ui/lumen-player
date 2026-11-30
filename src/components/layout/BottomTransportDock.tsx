@@ -18,6 +18,7 @@ import { LikedService } from '../../services/likedService';
 import { SongRatingWidget } from '../views/SongRatingWidget';
 import { useDeviceMode } from '../../hooks/useDeviceMode';
 import { MixNextButton } from '../common/MixNextButton';
+import { MixNextStatusHud } from '../common/MixNextStatusHud';
 
 interface Props {
   currentTrack: Track | null;
@@ -130,19 +131,27 @@ export const BottomTransportDock: React.FC<Props> = ({
   const progressPercent = actualDuration > 0 ? (currentTime / actualDuration) * 100 : 0;
 
   return (
-    <div 
-      onMouseEnter={() => {
-        setIsVisible(true);
-        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-      }}
-      className={`fixed hidden sm:flex bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-full z-50 select-none transition-all duration-500 ease-out items-center gap-2 sm:gap-4 liquid-glass-slab overflow-hidden ${
-        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6 pointer-events-none'
-      }`}
-      style={{
-        isolation: 'isolate',
-        boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 20px 0 rgba(255, 255, 255, 0.05), 0 14px 36px -8px rgba(0, 0, 0, 0.4), 0 0 25px -5px ${dominantColor}35`
-      }}
+    <div
+      className="fixed hidden sm:flex flex-col items-center bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none select-none"
     >
+      {/* Floating Liquid Glass AutoMix Status Card cleanly above Mini-Player (unclipped!) */}
+      <div className="mb-3 pointer-events-auto">
+        <MixNextStatusHud dominantColor={dominantColor} />
+      </div>
+
+      <div
+        onMouseEnter={() => {
+          setIsVisible(true);
+          if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+        }}
+        className={`pointer-events-auto flex px-6 py-3 rounded-full transition-all duration-500 ease-out items-center gap-2 sm:gap-4 liquid-glass-slab overflow-hidden ${
+          isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6 pointer-events-none'
+        }`}
+        style={{
+          isolation: 'isolate',
+          boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 20px 0 rgba(255, 255, 255, 0.05), 0 14px 36px -8px rgba(0, 0, 0, 0.4), 0 0 25px -5px ${dominantColor}35`
+        }}
+      >
       {/* If phone: show compact artwork + title tapable to open player */}
       {isPhone && currentTrack && (
         <div 
@@ -177,7 +186,7 @@ export const BottomTransportDock: React.FC<Props> = ({
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
           </button>
           <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact />
-          <MixNextButton dominantColor={dominantColor} compact showLabel />
+          <MixNextButton dominantColor={dominantColor} compact showLabel hideInlineTooltip />
         </div>
       )}
 
@@ -289,6 +298,7 @@ export const BottomTransportDock: React.FC<Props> = ({
           <ListMusic className="w-4 h-4" />
         </button>
       )}
+      </div>
     </div>
   );
 };
