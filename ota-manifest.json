@@ -1,25 +1,25 @@
 {
-  "appVersion": "1.1.4",
-  "webBundleVersion": "1.1.4",
-  "minNativeVersionCode": 15,
+  "appVersion": "1.1.5",
+  "webBundleVersion": "1.1.5",
+  "minNativeVersionCode": 16,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "37fd38b134e1fd1cf8160717041479841d8c6db0fa699b2b2d6971ae6c0d1a2d",
+  "webBundleSha256": "9e9064c136d2d924989627ee3f11133c6eab5c7c0421da6a090a365f63687b66",
   "androidNative": {
-    "versionCode": 15,
-    "versionName": "1.1.4",
+    "versionCode": 16,
+    "versionName": "1.1.5",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "1fd26c2b114baa1a9e335ae620dde233cc5e967b1994fce27d731e6734e455c4",
-    "releaseNotes": "Lumen v1.1.4 — 3D neon sci-glow floating player sidebars with calm, smooth beat motion on Desktop & Android."
+    "apkSha256": "4878883873253d784945310775ae7e397e88b6dee003f169f9016087839187ec",
+    "releaseNotes": "Lumen v1.1.5 — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars."
   },
   "windows": {
-    "version": "1.1.4",
+    "version": "1.1.5",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "40143cfdb842e5b15f811000ccbf5655d6d4ae9b9ef0c2a9301419128c06a189",
-    "releaseNotes": "Lumen v1.1.4 — 3D neon sci-glow floating player sidebars with calm, smooth beat motion on Desktop & Android."
+    "installerSha256": "b8be2a1d0c038ec1bae5cc8bbbdc27d0aafa28917831dbe5f04c3ad388f0dbfa",
+    "releaseNotes": "Lumen v1.1.5 — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars."
   },
-  "releaseNotes": "Lumen v1.1.4 — 3D neon sci-glow floating player sidebars with calm, smooth beat motion on Desktop & Android.",
-  "publishedAt": "2026-11-30T12:35:28.801Z"
+  "releaseNotes": "Lumen v1.1.5 — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars.",
+  "publishedAt": "2026-11-30T13:13:52.359Z"
 }

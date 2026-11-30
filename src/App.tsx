@@ -13,7 +13,6 @@ import {
   isSuspectArtworkUrl
 } from './utils/artwork';
 import { extractDominantColor, extractDominantColorSync, DEFAULT_PALETTE } from './services/colorSampler';
-import { PerimeterLedFrame } from './components/layout/PerimeterLedFrame';
 import { useDeviceMode } from './hooks/useDeviceMode';
 import { useTvMode } from './hooks/useTvMode';
 import { useTvVirtualCursor } from './hooks/useTvVirtualCursor';
@@ -1130,20 +1129,7 @@ export const App: React.FC = () => {
         );
       })()}
 
-      {/* 
-        PERIMETER LED LIGHT FRAME (ONLY IN PLAYER VIEW)
-        Borders and covers the entire screen all around (top, right, bottom, left)
-        Combines 4-side undulating wave glow + dual-side surging vertical soundwaves
-      */}
-      {currentView === 'player' && (
-        <PerimeterLedFrame
-          palette={colorPalette}
-          bassScale={bassScale}
-          isPlaying={isPlaying}
-          spectrumBars={spectrumBars}
-          isPhone={isPhone}
-        />
-      )}
+      {/* Player View now renders its own unified Playlist-style LED Card on Phone & Desktop */}
 
       {/* TOP DYNAMIC ISLAND (DESKTOP & TV DUAL-PANE NAVIGATION — HIDE ON PHONE) */}
       {!isPhone && (
@@ -1309,6 +1295,9 @@ export const App: React.FC = () => {
             onOpenQueue={() => setIsQueueOpen(true)}
             onOpenAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
             onCollapse={() => setCurrentView(previousView || 'home')}
+            bassScale={bassScale}
+            spectrumBars={spectrumBars}
+            isPureDark={isPureDark}
           />
           )
         )}

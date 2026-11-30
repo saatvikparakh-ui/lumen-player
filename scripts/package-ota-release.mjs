@@ -111,7 +111,7 @@ function main() {
 
   const releaseNotes =
     process.env.LUMEN_RELEASE_NOTES ||
-    `Lumen v${pkg.version} — 3D neon sci-glow floating player sidebars with calm, smooth beat motion on Desktop & Android.`;
+    `Lumen v${pkg.version} — Unified Player Card on Desktop & Android matching Playlist Player UI with smooth glowing beat bars.`;
 
   const manifest = {
     appVersion: pkg.version,
