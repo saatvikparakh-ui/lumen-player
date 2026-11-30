@@ -443,19 +443,19 @@ export const App: React.FC = () => {
         return;
       }
 
-      const renderInterval = isPhone ? 75 : isTvMode ? 100 : 75;
+      const renderInterval = isPhone ? 110 : isTvMode ? 120 : 100;
       if (now - lastRenderTime >= renderInterval) {
         lastRenderTime = now;
         AudioEngine.getFrequencyData(freqData);
         const avg = (freqData[0] + freqData[1] + freqData[2] + freqData[3]) / 4;
-        const currentScale = 1 + (avg / 255) * 0.32;
+        const targetScale = 1 + (avg / 255) * 0.22;
 
         // Direct GPU transform on desktop backdrop only (skip per-frame re-blur scale on mobile WebView for 60fps!)
         if (!isPhone && bgImgRef.current) {
-          bgImgRef.current.style.transform = `scale(${1.15 + (currentScale - 1) * 0.08}) translate3d(0, 0, 0)`;
+          bgImgRef.current.style.transform = `scale(${1.15 + (targetScale - 1) * 0.08}) translate3d(0, 0, 0)`;
         }
 
-        const bars = [
+        const rawBars = [
           Math.min(100, (freqData[0] / 255) * 100),
           Math.min(100, (freqData[1] / 255) * 100),
           Math.min(100, (freqData[2] / 255) * 100),
@@ -466,11 +466,13 @@ export const App: React.FC = () => {
           Math.min(100, (freqData[12] / 255) * 100)
         ];
 
-        const changed = bars.some((v, i) => Math.abs(v - lastBars[i]) > 3.5);
+        // Damped liquid smoothing so floating neon sidebars glide calmly without twitching
+        const smoothedBars = rawBars.map((v, i) => lastBars[i] * 0.62 + v * 0.38);
+        const changed = smoothedBars.some((v, i) => Math.abs(v - lastBars[i]) > 2.2);
         if (changed) {
-          lastBars = bars;
-          setBassScale(prev => (Math.abs(prev - currentScale) > 0.035 ? currentScale : prev));
-          setSpectrumBars(bars);
+          lastBars = smoothedBars;
+          setBassScale(prev => prev * 0.55 + targetScale * 0.45);
+          setSpectrumBars(smoothedBars);
         }
       }
 

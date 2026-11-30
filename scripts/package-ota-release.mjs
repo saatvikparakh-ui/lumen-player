@@ -111,7 +111,7 @@ function main() {
 
   const releaseNotes =
     process.env.LUMEN_RELEASE_NOTES ||
-    `Lumen v${pkg.version} — Floating beat-reactive player sidebars, Pure Dark default, in-app login fix, redesigned Library & Now Playing widgets, and Smart Data Saver.`;
+    `Lumen v${pkg.version} — 3D neon sci-glow floating player sidebars with calm, smooth beat motion on Desktop & Android.`;
 
   const manifest = {
     appVersion: pkg.version,

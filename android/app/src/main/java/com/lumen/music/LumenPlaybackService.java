@@ -342,14 +342,14 @@ public class LumenPlaybackService extends MediaSessionService {
                     float leftRms = (float) Math.sqrt(leftAcc / count);
                     float rightRms = (float) Math.sqrt(rightAcc / count);
 
-                    float framePeak = Math.max(0.05f, Math.max(bassRms, Math.max(leftRms, rightRms)));
-                    agcPeak = Math.max(framePeak, agcPeak * 0.96f);
+                    float framePeak = Math.max(0.22f, Math.max(bassRms, Math.max(leftRms, rightRms)));
+                    agcPeak = Math.max(framePeak, agcPeak * 0.985f);
 
-                    smoothBass = smoothBass * 0.35f + Math.min(1f, bassRms / agcPeak) * 0.65f;
-                    smoothMid = smoothMid * 0.35f + Math.min(1f, (midRms * 1.35f) / agcPeak) * 0.65f;
-                    smoothTreble = smoothTreble * 0.35f + Math.min(1f, (trebRms * 1.6f) / agcPeak) * 0.65f;
-                    float lNorm = Math.min(1f, Math.max(smoothBass * 0.85f, leftRms / agcPeak));
-                    float rNorm = Math.min(1f, Math.max(smoothMid * 0.85f, rightRms / agcPeak));
+                    smoothBass = smoothBass * 0.76f + Math.min(1f, (bassRms / agcPeak) * 0.88f) * 0.24f;
+                    smoothMid = smoothMid * 0.76f + Math.min(1f, (midRms * 1.15f / agcPeak) * 0.88f) * 0.24f;
+                    smoothTreble = smoothTreble * 0.76f + Math.min(1f, (trebRms * 1.25f / agcPeak) * 0.88f) * 0.24f;
+                    float lNorm = Math.min(1f, Math.max(smoothBass * 0.82f, (leftRms / agcPeak) * 0.82f));
+                    float rNorm = Math.min(1f, Math.max(smoothMid * 0.82f, (rightRms / agcPeak) * 0.82f));
 
                     plugin.notifyAudioSpectrum(
                             Math.round(smoothBass * 255f),
