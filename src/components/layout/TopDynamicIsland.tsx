@@ -81,14 +81,33 @@ export const TopDynamicIsland: React.FC<Props> = ({
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const islandContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const isPlayerView = currentView === 'player';
+  const isTv = isTvEnvironment();
+  // Desktop top navigation hides cleanly until cursor hovers over the top-center bar area (or search is active)
+  const shouldShow = isTv || isHoverRevealed || isSearchOpen || showLiveDropdown;
 
-  // Desktop navigation bar is always visible so users can seamlessly switch between Home, Player, and Playlists
-  useEffect(() => {
+  const handleZoneEnter = () => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
     setIsHoverRevealed(true);
+  };
+
+  const handleZoneLeave = () => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = setTimeout(() => {
+      setIsHoverRevealed(false);
+    }, 260);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    };
   }, []);
 
   // Click outside to close live search dropdown
@@ -168,17 +187,32 @@ export const TopDynamicIsland: React.FC<Props> = ({
   };
 
   return (
-    <div 
-      className="fixed top-0 left-0 right-0 z-[80] flex justify-center pointer-events-none transition-all duration-500 h-auto pt-4"
+    <div
+      className="fixed top-0 left-1/2 -translate-x-1/2 z-[80] w-[min(740px,84vw)] flex justify-center pointer-events-none pt-3"
     >
+      {/* Invisible Desktop Top-Center Hover Trigger Strip when bar is hidden */}
+      {!shouldShow && (
+        <div
+          onMouseEnter={handleZoneEnter}
+          className="fixed top-0 left-1/2 -translate-x-1/2 w-[min(660px,78vw)] h-12 pointer-events-auto"
+          aria-hidden="true"
+        />
+      )}
+
       {/* The 3D Apple VisionOS Glass Island Capsule & Attached Live Search Dropdown */}
-      <div 
-        ref={islandContainerRef} 
-        className="relative flex flex-col items-center pointer-events-auto"
+      <div
+        ref={islandContainerRef}
+        onMouseEnter={handleZoneEnter}
+        onMouseLeave={handleZoneLeave}
+        className={`relative flex flex-col items-center transition-all duration-300 ease-out ${
+          shouldShow
+            ? 'opacity-100 translate-y-0 scale-100 pointer-events-auto'
+            : 'opacity-0 -translate-y-4 scale-95 pointer-events-none'
+        }`}
         style={{ WebkitAppRegion: 'no-drag' } as any}
       >
-        <div 
-          className="flex items-center gap-3 px-4 py-2 rounded-full bg-gradient-to-br from-white/[0.16] via-white/[0.06] to-white/[0.02] border border-white/25 backdrop-blur-2xl transition-all duration-300 overflow-hidden opacity-100 translate-y-0 pointer-events-auto scale-100 shadow-2xl"
+        <div
+          className="flex items-center gap-3 px-4 py-2 rounded-full bg-gradient-to-br from-white/[0.16] via-white/[0.06] to-white/[0.02] border border-white/25 backdrop-blur-2xl transition-all duration-300 overflow-hidden shadow-2xl"
           style={{
             WebkitAppRegion: 'no-drag',
             isolation: 'isolate',

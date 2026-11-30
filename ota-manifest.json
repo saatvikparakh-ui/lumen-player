@@ -1,25 +1,25 @@
 {
-  "appVersion": "1.1.6",
-  "webBundleVersion": "1.1.6",
+  "appVersion": "1.1.7",
+  "webBundleVersion": "1.1.7",
   "minNativeVersionCode": 15,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "65704cfa2d8ead060c5e8c7e5854b3fc6fa774640e5316a6ab4a8ef1aea6b208",
+  "webBundleSha256": "1e613390afef509fa75b8000bc54a87a77a3de15ec21e8d151838612641fc11c",
   "androidNative": {
     "versionCode": 15,
-    "versionName": "1.1.6",
+    "versionName": "1.1.7",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "1f1947ede6c836b9a67f1c8d3fc00c0b7937fbf0cf8a114eefe03ac967c8cc06",
-    "releaseNotes": "Lumen v1.1.6 — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA."
+    "apkSha256": "a74f6263ee3dd728cf31b7e21320268593f27232dda887d95f891b2372e739de",
+    "releaseNotes": "Lumen v1.1.7 — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover."
   },
   "windows": {
-    "version": "1.1.6",
+    "version": "1.1.7",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "1b4a7e6ab79fad41af260f64bf6739a481d6ec0af9a7ac989ba50a30c3ac8081",
-    "releaseNotes": "Lumen v1.1.6 — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA."
+    "installerSha256": "935cfc540b93cfe1bbeca13641cf3032f424389fc551123d528002b71271ba8a",
+    "releaseNotes": "Lumen v1.1.7 — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover."
   },
-  "releaseNotes": "Lumen v1.1.6 — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA.",
-  "publishedAt": "2026-11-30T14:11:20.305Z"
+  "releaseNotes": "Lumen v1.1.7 — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover.",
+  "publishedAt": "2026-11-30T14:37:40.229Z"
 }

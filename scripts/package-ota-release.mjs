@@ -111,7 +111,7 @@ function main() {
 
   const releaseNotes =
     process.env.LUMEN_RELEASE_NOTES ||
-    `Lumen v${pkg.version} — Restored original Desktop Player layout with pure glowing sidebars while keeping the LED Player card on Mobile + instant Android Web OTA.`;
+    `Lumen v${pkg.version} — Larger punchier Desktop Player sidebars with tighter beat sync, and auto-hiding Desktop top navigation bar on hover.`;
 
   // Existing v1.1.4+ native base (versionCode 15) supports pure-UI Web OTA updates directly without forcing an APK download.
   const minNativeVersionCode = Number(process.env.LUMEN_MIN_NATIVE_VERSION_CODE || 15);
