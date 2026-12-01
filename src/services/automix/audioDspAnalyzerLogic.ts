@@ -1,6 +1,14 @@
-import type { KeyEstimate, PhraseBoundary, TrackAnalysis, AnalysisCapability } from './autoMixTypes';
+import type {
+  KeyEstimate,
+  PhraseBoundary,
+  TrackAnalysis,
+  TrackSection,
+  VocalRegion,
+  CuePointCandidate,
+  AnalysisCapability
+} from './autoMixTypes';
 
-export const AUTOMIX_ANALYSIS_VERSION = 2;
+export const AUTOMIX_ANALYSIS_VERSION = 3;
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 // Krumhansl-Schmuckler tonal hierarchy templates (rotated cleanly for each root)
@@ -68,12 +76,17 @@ export interface SpectralFrameSummary {
   totalFlux: Float32Array;
   rmsEnvelope: Float32Array;
   vocalLikelihood: Float32Array;
+  spectralCentroidHz: Float32Array;
+  bassRatioAvg: number;
+  midRatioAvg: number;
+  highRatioAvg: number;
+  spectralCentroidAvg: number;
   chromaBins: Float32Array; // accumulated 12-pitch energy
 }
 
 /**
  * Computes Hann-windowed spectral flux (sub-bass & fullband), RMS envelope,
- * vocal-band prominence ratio, and chromagram directly from mono PCM samples.
+ * spectral centroid, 3-band balance ratios, vocal-band prominence ratio, and chromagram.
  */
 export function extractSpectralFeatures(
   pcmMono: Float32Array,
@@ -89,6 +102,11 @@ export function extractSpectralFeatures(
       totalFlux: new Float32Array(0),
       rmsEnvelope: new Float32Array(0),
       vocalLikelihood: new Float32Array(0),
+      spectralCentroidHz: new Float32Array(0),
+      bassRatioAvg: 0.34,
+      midRatioAvg: 0.44,
+      highRatioAvg: 0.22,
+      spectralCentroidAvg: 1200,
       chromaBins: new Float32Array(12)
     };
   }
@@ -98,7 +116,13 @@ export function extractSpectralFeatures(
   const totalFlux = new Float32Array(numFrames);
   const rmsEnvelope = new Float32Array(numFrames);
   const vocalLikelihood = new Float32Array(numFrames);
+  const spectralCentroidHz = new Float32Array(numFrames);
   const chromaBins = new Float32Array(12);
+
+  let totalSubBassEnergy = 0;
+  let totalMidEnergy = 0;
+  let totalHighEnergy = 0;
+  let centroidAcc = 0;
 
   const hann = new Float32Array(fftSize);
   for (let i = 0; i < fftSize; i++) {
@@ -141,14 +165,24 @@ export function extractSpectralFeatures(
     let spectralGeoSum = 0;
     let spectralArithSum = 0;
     let vocalBinCount = 0;
+    let weightedHz = 0;
+    let magSum = 0;
 
     for (let b = 1; b < halfBins; b++) {
       const mag = Math.hypot(real[b], imag[b]);
+      const pwr = mag * mag;
       const compressed = Math.log1p(mag * 4.0);
       const diff = compressed - prevMag[b];
       prevMag[b] = compressed;
 
       const hz = b * binHz;
+      weightedHz += hz * mag;
+      magSum += mag;
+
+      if (hz <= 190) totalSubBassEnergy += pwr;
+      else if (hz <= 2800) totalMidEnergy += pwr;
+      else totalHighEnergy += pwr;
+
       if (diff > 0) {
         frameTotalFlux += diff;
         if (hz <= 190) {
@@ -157,13 +191,13 @@ export function extractSpectralFeatures(
       }
 
       if (hz >= 300 && hz <= 3400) {
-        vocalBandEnergy += mag * mag;
+        vocalBandEnergy += pwr;
         const epsMag = Math.max(1e-7, mag);
         spectralGeoSum += Math.log(epsMag);
         spectralArithSum += epsMag;
         vocalBinCount++;
       } else {
-        outerBandEnergy += mag * mag;
+        outerBandEnergy += pwr;
       }
 
       const pc = binPitchClass[b];
@@ -174,6 +208,8 @@ export function extractSpectralFeatures(
 
     bassFlux[f] = frameBassFlux;
     totalFlux[f] = frameTotalFlux;
+    spectralCentroidHz[f] = magSum > 1e-6 ? weightedHz / magSum : 0;
+    centroidAcc += spectralCentroidHz[f];
 
     // Harmonic vocal likelihood: concentrated 300..3400Hz energy with non-noise-like spectral peaks
     const bandRatio = vocalBandEnergy / Math.max(1e-8, vocalBandEnergy + outerBandEnergy);
@@ -184,12 +220,19 @@ export function extractSpectralFeatures(
     vocalLikelihood[f] = rmsEnvelope[f] > 0.015 ? Math.min(1, bandRatio * 1.35 * tonality) : 0;
   }
 
+  const bandTotal = Math.max(1e-8, totalSubBassEnergy + totalMidEnergy + totalHighEnergy);
+
   return {
     hopSec,
     bassFlux,
     totalFlux,
     rmsEnvelope,
     vocalLikelihood,
+    spectralCentroidHz,
+    bassRatioAvg: Number((totalSubBassEnergy / bandTotal).toFixed(3)),
+    midRatioAvg: Number((totalMidEnergy / bandTotal).toFixed(3)),
+    highRatioAvg: Number((totalHighEnergy / bandTotal).toFixed(3)),
+    spectralCentroidAvg: numFrames > 0 ? Math.round(centroidAcc / numFrames) : 1200,
     chromaBins
   };
 }
@@ -548,27 +591,289 @@ export function buildTrackAnalysisFromPcm(params: {
     vocalRatioOutro = cnt > 0 ? Math.min(1, outVoc / cnt) : 0.35;
   }
 
-  // Build structural phrases from downbeats + boundaries
+  // Build sliding 0.5s energy & short-term ITU-style loudness profiles + contiguous vocal regions
+  const framesPerHalfSec = Math.max(1, Math.round(0.5 / features.hopSec));
+  const energyProfile: number[] = [];
+  const loudnessProfile: number[] = [];
+  for (let start = 0; start < features.rmsEnvelope.length; start += framesPerHalfSec) {
+    const end = Math.min(features.rmsEnvelope.length, start + framesPerHalfSec);
+    let sq = 0;
+    for (let i = start; i < end; i++) {
+      const r = features.rmsEnvelope[i];
+      sq += r * r;
+    }
+    const winRms = Math.sqrt(sq / Math.max(1, end - start));
+    energyProfile.push(Number(Math.min(1, winRms * 3.4).toFixed(3)));
+    const shortLufs = Math.max(-36, Math.min(-4, 20 * Math.log10(Math.max(1e-4, winRms)) - 0.7));
+    loudnessProfile.push(Number(shortLufs.toFixed(1)));
+  }
+
+  // Merge frames with sustained vocal probability >= 0.42 into vocal regions
+  const vocalRegions: VocalRegion[] = [];
+  let activeVocStart = -1;
+  let activeVocSum = 0;
+  let activeVocCount = 0;
+  for (let f = 0; f < features.vocalLikelihood.length; f++) {
+    const p = features.vocalLikelihood[f];
+    if (p >= 0.42) {
+      if (activeVocStart < 0) activeVocStart = f;
+      activeVocSum += p;
+      activeVocCount++;
+    } else if (activeVocStart >= 0) {
+      const sSec = activeVocStart * features.hopSec;
+      const eSec = f * features.hopSec;
+      if (eSec - sSec >= 0.55) {
+        vocalRegions.push({
+          start: Number(sSec.toFixed(2)),
+          end: Number(eSec.toFixed(2)),
+          probability: Number((activeVocSum / Math.max(1, activeVocCount)).toFixed(2))
+        });
+      }
+      activeVocStart = -1;
+      activeVocSum = 0;
+      activeVocCount = 0;
+    }
+  }
+  if (activeVocStart >= 0) {
+    const sSec = activeVocStart * features.hopSec;
+    const eSec = features.vocalLikelihood.length * features.hopSec;
+    if (eSec - sSec >= 0.55) {
+      vocalRegions.push({
+        start: Number(sSec.toFixed(2)),
+        end: Number(eSec.toFixed(2)),
+        probability: Number((activeVocSum / Math.max(1, activeVocCount)).toFixed(2))
+      });
+    }
+  }
+
+  // Measure tempo stability from beat-period jitter
+  let tempoStability = 0;
+  if (tempo.bpm && tempo.beats.length >= 4) {
+    const expectedPeriod = 60 / tempo.bpm;
+    let errAcc = 0;
+    for (let i = 1; i < tempo.beats.length; i++) {
+      errAcc += Math.abs((tempo.beats[i] - tempo.beats[i - 1]) - expectedPeriod) / expectedPeriod;
+    }
+    const meanRelErr = errAcc / (tempo.beats.length - 1);
+    tempoStability = Number(Math.max(0, Math.min(1, 1 - meanRelErr * 4.5)).toFixed(3));
+  }
+
+  // Structural segmentation from downbeat novelty jumps + vocal transitions
+  const sections: TrackSection[] = [];
   const phrases: PhraseBoundary[] = [];
   if (introEndSec > 1) {
     phrases.push({ timeSec: Number(introEndSec.toFixed(2)), label: 'intro_end', confidence: tempo.confidence || 0.5 });
   }
   phrases.push({ timeSec: Number(outroStartSec.toFixed(2)), label: 'outro_start', confidence: 0.65 });
 
+  // Identify structural transitions inside decoded window (energy shifts / vocal entrances / breakdowns)
+  const stepWin = Math.max(4, Math.round(2.5 / Math.max(0.01, features.hopSec)));
+  let prevEnergy = baselineIntroRms * 3.4;
+  for (let f = stepWin; f + stepWin < features.rmsEnvelope.length; f += Math.max(2, stepWin >> 1)) {
+    let eSum = 0;
+    let vSum = 0;
+    for (let k = f; k < f + stepWin; k++) {
+      eSum += features.rmsEnvelope[k];
+      vSum += features.vocalLikelihood[k];
+    }
+    const curE = Math.min(1, (eSum / stepWin) * 3.4);
+    const curV = vSum / stepWin;
+    const tSec = Number((f * features.hopSec).toFixed(2));
+    if (curE - prevEnergy > 0.2 && tSec > silenceStartSec + 1.5) {
+      phrases.push({ timeSec: tSec, label: 'drop', confidence: Number(Math.min(0.92, 0.55 + (curE - prevEnergy)).toFixed(2)) });
+      sections.push({ start: tSec, end: Number(Math.min(durationSec, tSec + 16).toFixed(2)), type: curV > 0.48 ? 'chorus' : 'drop', energy: curE, vocalProbability: curV, confidence: 0.72 });
+    } else if (prevEnergy - curE > 0.2 && tSec > 4) {
+      phrases.push({ timeSec: tSec, label: 'breakdown', confidence: Number(Math.min(0.9, 0.52 + (prevEnergy - curE)).toFixed(2)) });
+      sections.push({ start: tSec, end: Number(Math.min(durationSec, tSec + 14).toFixed(2)), type: 'breakdown', energy: curE, vocalProbability: curV, confidence: 0.7 });
+    }
+    prevEnergy = curE;
+  }
+  if (sections.length === 0) {
+    sections.push({ start: silenceStartSec, end: Number(introEndSec.toFixed(2)), type: 'intro', energy: Number(energyIntro.toFixed(2)), vocalProbability: Number(vocalRatioIntro.toFixed(2)), confidence: 0.65 });
+    sections.push({ start: Number(introEndSec.toFixed(2)), end: Number(outroStartSec.toFixed(2)), type: 'chorus', energy: Number(Math.max(energyIntro, energyOutro).toFixed(2)), vocalProbability: 0.45, confidence: 0.55 });
+    sections.push({ start: Number(outroStartSec.toFixed(2)), end: Number(silenceEndSec.toFixed(2)), type: 'outro', energy: Number(energyOutro.toFixed(2)), vocalProbability: Number(vocalRatioOutro.toFixed(2)), confidence: 0.65 });
+  }
+
   // Extend extrapolated beat grid cleanly through full track duration if tempo confidence is solid
   let fullBeats = [...tempo.beats];
   let fullDownbeats = [...tempo.downbeats];
-  if (tempo.bpm && tempo.confidence >= 0.38 && fullBeats.length >= 4 && durationSec > decodedDur) {
+  if (tempo.bpm && tempo.confidence >= 0.36 && fullBeats.length >= 4 && durationSec > decodedDur) {
     const period = 60 / tempo.bpm;
     let lastBeat = fullBeats[fullBeats.length - 1];
     let beatIdx = fullBeats.length;
-    while (lastBeat + period < durationSec && fullBeats.length < 600) {
+    while (lastBeat + period < durationSec && fullBeats.length < 700) {
       lastBeat += period;
       fullBeats.push(Number(lastBeat.toFixed(3)));
       if (beatIdx % 4 === 0) {
         fullDownbeats.push(Number(lastBeat.toFixed(3)));
+        // Mark 8-bar structural phrase candidates gently when extrapolated cleanly
+        if ((beatIdx / 4) % 8 === 0 && lastBeat > introEndSec + 4 && lastBeat < outroStartSec - 4) {
+          phrases.push({ timeSec: Number(lastBeat.toFixed(2)), label: 'phrase_downbeat', confidence: Number((tempo.confidence * 0.65).toFixed(2)) });
+        }
       }
       beatIdx++;
+    }
+  }
+
+  // Extract concise candidate entry & exit cues for cue-point ranking engine
+  const candidateEntryPoints: CuePointCandidate[] = [
+    {
+      timeSec: silenceStartSec,
+      kind: 'entry',
+      label: 'after_silence',
+      score: 0.68,
+      energy: Number(energyIntro.toFixed(2)),
+      vocalProb: Number(vocalRatioIntro.toFixed(2)),
+      isDownbeat: Math.abs((fullDownbeats[0] ?? 99) - silenceStartSec) < 0.25
+    }
+  ];
+  if (openingDropSec > silenceStartSec + 0.3 && openingDropSec <= 13) {
+    candidateEntryPoints.push({
+      timeSec: openingDropSec,
+      kind: 'entry',
+      label: 'drum_entrance',
+      score: 0.86,
+      energy: Number(Math.min(1, energyIntro * 1.2).toFixed(2)),
+      vocalProb: Number(vocalRatioIntro.toFixed(2)),
+      isDownbeat: true
+    });
+  }
+  for (const db of fullDownbeats.slice(0, 4)) {
+    if (db > silenceStartSec + 0.2 && db <= 14 && Math.abs(db - openingDropSec) > 0.3) {
+      const fIdx = Math.min(features.vocalLikelihood.length - 1, Math.max(0, Math.round(db / features.hopSec)));
+      candidateEntryPoints.push({
+        timeSec: db,
+        kind: 'entry',
+        label: 'first_downbeat',
+        score: features.vocalLikelihood[fIdx] < 0.35 ? 0.78 : 0.64,
+        energy: Number(Math.min(1, (features.rmsEnvelope[fIdx] || 0.2) * 3.4).toFixed(2)),
+        vocalProb: Number((features.vocalLikelihood[fIdx] || 0.3).toFixed(2)),
+        isDownbeat: true
+      });
+    }
+  }
+
+  const candidateExitPoints: CuePointCandidate[] = phrases.map((ph) => ({
+    timeSec: ph.timeSec,
+    kind: 'exit',
+    label: ph.label,
+    score: ph.label === 'breakdown' || ph.label === 'outro_start' ? 0.88 : ph.label === 'phrase_downbeat' ? 0.74 : 0.68,
+    energy: ph.label === 'breakdown' || ph.label === 'outro_start' ? 0.35 : Number(energyOutro.toFixed(2)),
+    vocalProb: ph.label === 'breakdown' ? 0.25 : Number(vocalRatioOutro.toFixed(2)),
+    isDownbeat: true
+  }));
+
+  return {
+    trackId,
+    analysisVersion: AUTOMIX_ANALYSIS_VERSION,
+    durationSec: Number(durationSec.toFixed(2)),
+    bpm: tempo.bpm,
+    tempoConfidence: tempo.confidence,
+    tempoStability,
+    meter: tempo.bpm ? '4/4' : 'unknown',
+    beats: fullBeats,
+    downbeats: fullDownbeats,
+    phrases,
+    sections,
+    vocalRegions,
+    key,
+    vocalRatioIntro: Number(vocalRatioIntro.toFixed(3)),
+    vocalRatioOutro: Number(vocalRatioOutro.toFixed(3)),
+    loudnessLufs,
+    peakLinear: Number(Math.min(1, peakLinear).toFixed(3)),
+    loudnessProfile,
+    energyProfile,
+    spectralCentroidAvg: features.spectralCentroidAvg,
+    bassRatioAvg: features.bassRatioAvg,
+    midRatioAvg: features.midRatioAvg,
+    highRatioAvg: features.highRatioAvg,
+    introEndSec: Number(introEndSec.toFixed(2)),
+    outroStartSec: Number(outroStartSec.toFixed(2)),
+    silenceStartSec,
+    silenceEndSec: Number(silenceEndSec.toFixed(2)),
+    energyIntro: Number(energyIntro.toFixed(3)),
+    energyOutro: Number(energyOutro.toFixed(3)),
+    openingDropSec,
+    candidateExitPoints,
+    candidateEntryPoints,
+    capability,
+    analyzedAt: Date.now()
+  };
+}
+
+/**
+ * Analyzes a contiguous live capture recorded straight off Web Audio master tap ending at captureEndPosSec,
+ * extracting local BPM, exact phase-locked upcoming beat & downbeat timestamps inside [pos .. pos + 20s],
+ * vocal activity, energy, and key WITHOUT downloading extra network bytes.
+ */
+export function buildLiveWindowAnalysis(params: {
+  trackId: string;
+  livePcm: Float32Array;
+  sampleRate: number;
+  captureEndPosSec: number;
+  knownDurationSec: number;
+}): TrackAnalysis {
+  const { trackId, livePcm, sampleRate, captureEndPosSec, knownDurationSec } = params;
+  const capDur = livePcm.length / Math.max(8000, sampleRate);
+  const startOffsetSec = Math.max(0, captureEndPosSec - capDur);
+  const durationSec = Math.max(knownDurationSec || captureEndPosSec + 30, captureEndPosSec + 20);
+
+  const features = extractSpectralFeatures(livePcm, sampleRate, 1024, 512);
+  const tempo = estimateBpmAndBeatGrid(features.bassFlux, features.totalFlux, features.hopSec, capDur, startOffsetSec);
+  const key = estimateMusicalKey(features.chromaBins);
+
+  let peakLinear = 0;
+  let sq = 0;
+  for (let i = 0; i < livePcm.length; i++) {
+    const a = Math.abs(livePcm[i]);
+    if (a > peakLinear) peakLinear = a;
+    sq += a * a;
+  }
+  const rms = livePcm.length > 0 ? Math.sqrt(sq / livePcm.length) : 0.1;
+  const loudnessLufs = Number(Math.max(-36, Math.min(-4, 20 * Math.log10(Math.max(1e-4, rms)) - 0.7)).toFixed(1));
+
+  // Measure trailing 2s vocal likelihood & RMS energy
+  const tailFrames = Math.min(features.rmsEnvelope.length, Math.round(2.5 / features.hopSec));
+  let tailVoc = 0;
+  let tailRms = 0;
+  for (let i = features.rmsEnvelope.length - tailFrames; i < features.rmsEnvelope.length; i++) {
+    tailVoc += features.vocalLikelihood[i] || 0;
+    tailRms += features.rmsEnvelope[i] || 0;
+  }
+  const vocalNow = tailFrames > 0 ? Math.min(1, tailVoc / tailFrames) : 0.35;
+  const energyNow = tailFrames > 0 ? Math.min(1, (tailRms / tailFrames) * 3.4) : 0.5;
+
+  // Project live beat grid forward cleanly across the 8-20s upcoming window from the real captured beats
+  const futureBeats = [...tempo.beats];
+  const futureDownbeats = [...tempo.downbeats];
+  const candidateExitPoints: CuePointCandidate[] = [];
+  const phrases: PhraseBoundary[] = [];
+
+  if (tempo.bpm && tempo.confidence >= 0.32 && futureBeats.length >= 3) {
+    const period = 60 / tempo.bpm;
+    let last = futureBeats[futureBeats.length - 1];
+    let idx = futureBeats.length;
+    const limit = Math.min(durationSec, captureEndPosSec + 22);
+    while (last + period <= limit) {
+      last += period;
+      const rounded = Number(last.toFixed(3));
+      futureBeats.push(rounded);
+      if (idx % 4 === 0) {
+        futureDownbeats.push(rounded);
+        if (rounded >= captureEndPosSec + 0.5) {
+          phrases.push({ timeSec: rounded, label: 'phrase_downbeat', confidence: Number(tempo.confidence.toFixed(2)) });
+          candidateExitPoints.push({
+            timeSec: rounded,
+            kind: 'exit',
+            label: 'phrase_downbeat',
+            score: vocalNow < 0.42 ? 0.85 : 0.72,
+            energy: Number(energyNow.toFixed(2)),
+            vocalProb: Number(vocalNow.toFixed(2)),
+            isDownbeat: true
+          });
+        }
+      }
+      idx++;
     }
   }
 
@@ -578,22 +883,42 @@ export function buildTrackAnalysisFromPcm(params: {
     durationSec: Number(durationSec.toFixed(2)),
     bpm: tempo.bpm,
     tempoConfidence: tempo.confidence,
-    beats: fullBeats,
-    downbeats: fullDownbeats,
+    tempoStability: tempo.confidence >= 0.38 ? 0.8 : 0.4,
+    meter: tempo.bpm ? '4/4' : 'unknown',
+    beats: futureBeats,
+    downbeats: futureDownbeats,
     phrases,
+    sections: [
+      {
+        start: Number(startOffsetSec.toFixed(2)),
+        end: Number(captureEndPosSec.toFixed(2)),
+        type: vocalNow > 0.5 ? 'chorus' : energyNow < 0.35 ? 'breakdown' : 'verse',
+        energy: Number(energyNow.toFixed(2)),
+        vocalProbability: Number(vocalNow.toFixed(2)),
+        confidence: tempo.confidence
+      }
+    ],
+    vocalRegions: vocalNow >= 0.42 ? [{ start: Number(startOffsetSec.toFixed(2)), end: Number(captureEndPosSec.toFixed(2)), probability: Number(vocalNow.toFixed(2)) }] : [],
     key,
-    vocalRatioIntro: Number(vocalRatioIntro.toFixed(3)),
-    vocalRatioOutro: Number(vocalRatioOutro.toFixed(3)),
+    vocalRatioIntro: Number(vocalNow.toFixed(3)),
+    vocalRatioOutro: Number(vocalNow.toFixed(3)),
     loudnessLufs,
     peakLinear: Number(Math.min(1, peakLinear).toFixed(3)),
-    introEndSec: Number(introEndSec.toFixed(2)),
-    outroStartSec: Number(outroStartSec.toFixed(2)),
-    silenceStartSec,
-    silenceEndSec: Number(silenceEndSec.toFixed(2)),
-    energyIntro: Number(energyIntro.toFixed(3)),
-    energyOutro: Number(energyOutro.toFixed(3)),
-    openingDropSec,
-    capability,
+    loudnessProfile: [loudnessLufs],
+    energyProfile: [Number(energyNow.toFixed(2))],
+    spectralCentroidAvg: features.spectralCentroidAvg,
+    bassRatioAvg: features.bassRatioAvg,
+    midRatioAvg: features.midRatioAvg,
+    highRatioAvg: features.highRatioAvg,
+    introEndSec: Math.min(12, durationSec * 0.1),
+    outroStartSec: Math.max(0, durationSec - 20),
+    silenceStartSec: 0,
+    silenceEndSec: Number(durationSec.toFixed(2)),
+    energyIntro: Number(energyNow.toFixed(3)),
+    energyOutro: Number(energyNow.toFixed(3)),
+    candidateExitPoints,
+    candidateEntryPoints: [],
+    capability: 'live_realtime',
     analyzedAt: Date.now()
   };
 }

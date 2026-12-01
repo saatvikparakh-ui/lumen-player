@@ -1,19 +1,19 @@
-# Lumen AutoMix — Known Limitations & Remaining Scope
+# Lumen AutoMix — Known Limitations & Remaining Issues
 
-This document accurately records platform, streaming, DSP, and verification boundaries as shipped in **v1.2.1 (`versionCode 18`)**.
+## Honest Technical Boundaries
 
----
+1. **Headless Automated Verification vs. Real-Device Listening**:
+   - The `v2.0.0` DSP, cue-point, and planner test suite (`30/30` passing) validates synthetic rhythmic/tonal PCM, silence, vocal-ratio, clipping, and live-offset benchmarks. Perceptual fine-tuning on diverse real-world mastered tracks (acoustic rubato, live concert recordings, spoken-word intros) should still be verified by ear on physical Desktop and Android speakers/headphones.
 
-## 1. Streaming & Source Restrictions
+2. **Web Audio `ScriptProcessorNode` Deprecation**:
+   - Desktop continuous live capture (`getContiguousLiveAudioCapture`) currently uses `ScriptProcessorNode(2048, 1, 1)` for maximum compatibility across Electron and Capacitor WebViews without requiring separate `AudioWorklet` asset bundling. Migrating this tap to an `AudioWorkletProcessor` is a clean future optimization to move ring-buffer writes off the main renderer thread.
 
-- **CORS-Blocked Remote Audio on Desktop/Web:** When a third-party streaming CDN omits `Access-Control-Allow-Origin` headers, browser `fetch(..., { Range: 'bytes=0-737279' })` and `WebAudio` `createMediaElementSource` cross-origin PCM inspection are constrained by Chromium CORS policy. When Range decoding fails, `AudioAnalyzerService` falls back cleanly to active `AnalyserNode` live time-domain snapshotting (`sampleLiveTimeDomainBuffer` + `estimateLiveNextBeatSec`) or honest `metadata_only` planning (`equal_power_crossfade` without fabricating BPM or key scores).
-- **MP4/AAC Container Seeking Constraints on Remote Tail Ranges:** Remote HTTP byte-range tail slices (`bytes=end-tail`) without an initial `moov` header atom cannot be independently decoded in browser `decodeAudioData`. Consequently, full dual-window outro extraction (`mergeOutroAnalysis`) executes reliably on decoded full-track Desktop buffers and Android `MediaExtractor.seekTo(...)` native streams, while remote streaming Desktop playback relies on real-time `AnalyserNode` phase locking (`estimateLiveNextBeatSec`) right before firing transitions.
-- **Protected / Single-Stream Constraints:** Encrypted or restricted third-party media is never bypassed; if dual-deck buffering cannot initialize within timeout guards (Desktop 2.2s, Android 3.0s), AutoMix falls back safely to standard track advance or cancels without silencing active playback.
+3. **Android Echo-Out & High-Pass Filter Parity**:
+   - Desktop Web Audio executes full low-shelf bass swap, swept outgoing HPF (`mixHpfA`/`B`), and the beat-synced Echo-Out Delay Bus (`mixEchoSendA`/`B`).
+   - Android native `LumenAutoMixCoordinator.java` executes dual-ExoPlayer volume S-curves, pitch-preserving `PlaybackParameters`, and `android.media.audiofx.Equalizer` bass-swap, but does not yet implement a custom Media3 `AudioProcessor` for swept HPF or beat-synced echo-out tails.
 
----
+4. **Android Live-Audio Tap on Unanalyzed Remote Streams**:
+   - When remote CDN streams cannot be fetched/decoded into PCM on Android due to CORS or provider restrictions, Android falls back honestly to `metadata_only` (`smooth-crossfade`) rather than guessing beat grids.
 
-## 2. Platform DSP & Native ExoPlayer Scope
-
-- **Android Equalizer HAL Support Varies by OEM:** On Android, `LumenAutoMixCoordinator` attaches temporary per-deck `android.media.audiofx.Equalizer` low-band sweeps (`-900 mB` / `-1050 mB`) wrapped in defensive exception handling and releases `studioEq` briefly to avoid session conflicts. Some OEM audio HALs restrict simultaneous multi-session `Equalizer` effects over specific Bluetooth offloaded stacks; on those devices, Android gracefully degrades to pure `16 ms` dual-deck equal-power / S-curve volume fades + `PlaybackParameters` tempo matching without failing playback.
-- **Desktop Sample-Accurate vs. Android MainLooper Scheduling:** Desktop Chromium executes sample-accurate Web Audio `AudioParam.setValueCurveAtTime` and continuous `BiquadFilterNode` sweeps (`mixEqA`/`mixEqB` + `mixHpfA`/`mixHpfB`), whereas Android volumes and EQ steps advance on a `16 ms` `MainLooper` handler loop.
-- **Native Hardware / Interactive UI Inspection Pending:** Gradle `app-debug.apk` and Windows `Lumen-Setup.exe` built cleanly; live phone testing of `MixNextStatusHud`, the redesigned `TopDynamicIsland`, and multi-genre transitions awaits interactive runs on desktop & Android devices.
+5. **HTML5 Audio Startup Jitter**:
+   - Even with `prewarmDesktopNextDeck` and a `0.16 s` lookahead window, OS audio driver wake latency can introduce slight millisecond variance on cold desktop decks. Actual measured `timingErrorMs` is surfaced transparently in the **DEV MIX INSPECTOR**.

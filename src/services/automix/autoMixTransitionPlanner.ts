@@ -8,13 +8,16 @@ import type {
   TransitionScoreBreakdown,
   TransitionStyle
 } from './autoMixTypes';
+import { LumenCuePointEngine, type CuePairEvaluation } from './cuePointEngine.ts';
+import { LumenTransitionQualityEvaluator } from './transitionQualityEvaluator.ts';
 
 export interface PlannerConfig {
   style: TransitionStyle;
   beatMatching: boolean;
   tempoAdjustment: boolean;
-  maxTempoPercent: number; // e.g. 3 -> +-3%
-  crossfadeFallbackSec: number;
+  maxTempoPercent: number;      // e.g. 3 -> +-3%
+  crossfadeFallbackSec: number; // Smooth mode duration & safe fallback
+  maxWaitWindowSec?: number;    // Intelligent mode phrase lookup window (default 12s, range 8..16s)
 }
 
 export interface PlannerInput {
@@ -28,6 +31,9 @@ export interface PlannerInput {
   isShuffle: boolean;
   config: PlannerConfig;
   capabilities: AutoMixCapabilities;
+  outgoingPcmTail?: Float32Array;
+  incomingPcmIntro?: Float32Array;
+  sampleRate?: number;
 }
 
 export function isGaplessAlbumPair(a: Track, b: Track, isShuffle: boolean): boolean {
@@ -43,14 +49,14 @@ export function isGaplessAlbumPair(a: Track, b: Track, isShuffle: boolean): bool
 }
 
 /**
- * Evaluates Camelot wheel harmonic distance (0 = identical/relative, 1 = adjacent fifth/fourth, >1 = distant).
+ * Evaluates harmonic compatibility via Camelot wheel geometry and key confidence.
  */
 export function evaluateHarmonicCompatibility(
   keyA: KeyEstimate | null | undefined,
   keyB: KeyEstimate | null | undefined
 ): { score: number; compatible: boolean } {
-  if (!keyA || !keyB || keyA.confidence < 0.3 || keyB.confidence < 0.3) {
-    return { score: 0.5, compatible: true }; // neutral when confidence is insufficient
+  if (!keyA || !keyB || keyA.confidence < 0.28 || keyB.confidence < 0.28) {
+    return { score: 0.5, compatible: true };
   }
   const parse = (cam: string): { num: number; letter: string } | null => {
     const m = cam.match(/^(\d+)([AB])$/i);
@@ -61,11 +67,11 @@ export function evaluateHarmonicCompatibility(
   if (!ca || !cb) return { score: 0.5, compatible: true };
 
   if (ca.num === cb.num) {
-    return { score: 1.0, compatible: true }; // Same key or relative major/minor
+    return { score: 1.0, compatible: true };
   }
   const wheelDist = Math.min((ca.num - cb.num + 12) % 12, (cb.num - ca.num + 12) % 12);
   if (wheelDist === 1 && ca.letter === cb.letter) {
-    return { score: 0.9, compatible: true }; // Adjacent Camelot neighbor (+1/-1 fifth/fourth)
+    return { score: 0.9, compatible: true };
   }
   if (wheelDist <= 2) {
     return { score: 0.65, compatible: true };
@@ -74,8 +80,8 @@ export function evaluateHarmonicCompatibility(
 }
 
 /**
- * Resolves BPM compatibility (considering exact, half-time, and double-time matches)
- * and safe pitch-preserving tempo adjustment ratio.
+ * Resolves BPM compatibility across direct, double-time, and half-time interpretations
+ * and conservative pitch-preserving tempo adjustment ratio.
  */
 export function evaluateTempoCompatibility(
   bpmA: number | null,
@@ -91,7 +97,7 @@ export function evaluateTempoCompatibility(
   tempoPenalty: number;
   beatMatchEligible: boolean;
 } {
-  if (!bpmA || !bpmB || confA < 0.32 || confB < 0.32) {
+  if (!bpmA || !bpmB || confA < 0.3 || confB < 0.3) {
     return {
       ratioBtoA: 1.0,
       pctDiff: 0,
@@ -101,7 +107,6 @@ export function evaluateTempoCompatibility(
     };
   }
 
-  // Test direct, double-time, and half-time mappings for incoming B -> outgoing A
   const variants = [bpmB, bpmB * 2, bpmB * 0.5].filter((v) => v >= 55 && v <= 210);
   let bestTargetBpm = bpmB;
   let smallestAbsRelDiff = Infinity;
@@ -117,12 +122,11 @@ export function evaluateTempoCompatibility(
   const pctDiff = smallestAbsRelDiff * 100;
   const maxAllowedPct = Math.max(0, Math.min(5, maxPct));
 
-  // Ideal match <= 1.2%; good within +-maxAllowedPct (3%); usable up to ~7% without tempo warp for short blend
   if (pctDiff <= maxAllowedPct) {
     const desiredRatio = allowTempoAdjust ? bpmA / bestTargetBpm : 1.0;
     const clampedRatio = Math.max(1 - maxAllowedPct / 100, Math.min(1 + maxAllowedPct / 100, desiredRatio));
     const rhythmScore = 1.0 - (pctDiff / Math.max(1, maxAllowedPct)) * 0.18;
-    const tempoPenalty = allowTempoAdjust ? (pctDiff / 10) * 0.15 : (pctDiff / 10) * 0.25;
+    const tempoPenalty = allowTempoAdjust ? (pctDiff / 10) * 0.14 : (pctDiff / 10) * 0.25;
     return {
       ratioBtoA: Number(clampedRatio.toFixed(4)),
       pctDiff: Number(pctDiff.toFixed(2)),
@@ -132,7 +136,6 @@ export function evaluateTempoCompatibility(
     };
   }
 
-  // Larger tempo difference: don't force aggressive tempo stretching!
   const rhythmScore = Math.max(0.1, 0.72 - pctDiff * 0.04);
   const tempoPenalty = Math.min(0.6, (pctDiff - maxAllowedPct) * 0.05);
   return {
@@ -144,31 +147,28 @@ export function evaluateTempoCompatibility(
   };
 }
 
-/**
- * Picks next beat/downbeat boundary inside a target [minSec, maxSec] window.
- */
-function findBoundaryInWindow(
-  beats: number[],
-  downbeats: number[],
-  minSec: number,
-  maxSec: number
-): { timeSec: number; isDownbeat: boolean } | null {
-  for (const db of downbeats) {
-    if (db >= minSec && db <= maxSec) {
-      return { timeSec: db, isDownbeat: true };
-    }
-  }
-  for (const b of beats) {
-    if (b >= minSec && b <= maxSec) {
-      return { timeSec: b, isDownbeat: false };
-    }
-  }
-  return null;
+function inferGenreBehavior(
+  analysisA: TrackAnalysis | null,
+  analysisB: TrackAnalysis | null
+): 'electronic_groove' | 'vocal_pop' | 'hiphop_rhythm' | 'ambient_ballad' {
+  const bpm = analysisA?.bpm ?? analysisB?.bpm ?? 115;
+  const conf = Math.min(analysisA?.tempoConfidence ?? 0, analysisB?.tempoConfidence ?? 0);
+  const bass = Math.max(analysisA?.bassRatioAvg ?? 0.34, analysisB?.bassRatioAvg ?? 0.34);
+  const voc = Math.max(analysisA?.vocalRatioOutro ?? 0.35, analysisB?.vocalRatioIntro ?? 0.35);
+
+  if (conf < 0.26) return 'ambient_ballad';
+  if (bpm >= 116 && bpm <= 138 && bass >= 0.32 && voc < 0.56) return 'electronic_groove';
+  if (bpm >= 72 && bpm <= 106 && voc >= 0.45) return 'hiphop_rhythm';
+  return 'vocal_pop';
+}
+
+function makePlanId(outId: string, inId: string, strategy: MixStrategy): string {
+  return `${outId.slice(0, 6)}_${inId.slice(0, 6)}_${strategy}_${Date.now().toString(36)}`;
 }
 
 /**
- * Main transition intelligence planner producing concrete scheduling timestamps,
- * strategy, scoring breakdown, tempo adjustment, EQ sweep, and gain compensation.
+ * Orchestrates Mode B (Smooth deterministic crossfade) OR Mode A (Intelligent multi-candidate
+ * cue-point planning, 3-point DJ timeline, acoustic verification, and strategy selection).
  */
 export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
   const {
@@ -181,17 +181,32 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     mode,
     isShuffle,
     config,
-    capabilities
+    capabilities,
+    outgoingPcmTail,
+    incomingPcmIntro,
+    sampleRate
   } = input;
 
-  const totalDur = Math.max(1, outgoingDurationSec || outgoingAnalysis?.durationSec || outgoingTrack.duration || 180);
-  const remainingSec = Math.max(0, totalDur - currentTimeSec);
+  const totalDur = Math.max(
+    1,
+    outgoingDurationSec || outgoingAnalysis?.durationSec || outgoingTrack.duration || 180
+  );
+  const effectiveTrackEnd =
+    outgoingAnalysis?.silenceEndSec && outgoingAnalysis.silenceEndSec > totalDur * 0.65
+      ? Math.min(totalDur, outgoingAnalysis.silenceEndSec)
+      : totalDur;
+  const remainingSec = Math.max(0.5, effectiveTrackEnd - currentTimeSec);
 
-  // Strategy 5: Preserve gapless album flow in continuous Automatic mode when tracks are consecutive album cuts
+  const outLufs = outgoingAnalysis?.loudnessLufs ?? -14;
+  const inLufs = incomingAnalysis?.loudnessLufs ?? -14;
+  const gainCompensationDb = Number(Math.max(-5, Math.min(4, outLufs - inLufs)).toFixed(2));
+
+  // Strategy: Preserve consecutive album track flow in Automatic mode without shuffle
   if (mode === 'automatic' && isGaplessAlbumPair(outgoingTrack, incomingTrack, isShuffle)) {
-    const startSec = Math.max(currentTimeSec, totalDur - 0.15);
+    const startSec = Number(Math.max(currentTimeSec, totalDur - 0.15).toFixed(3));
     return {
-      strategy: 'gapless_album_preserve',
+      id: makePlanId(outgoingTrack.id, incomingTrack.id, 'gapless'),
+      strategy: 'gapless',
       curveShape: 'short_clean',
       scores: {
         rhythmCompatibility: 1,
@@ -202,27 +217,92 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         vocalCollisionPenalty: 0,
         excessiveTempoPenalty: 0,
         lowConfidencePenalty: 0,
-        totalScore: 0.95
+        contentSkipPenalty: 0,
+        totalScore: 0.96
       },
-      triggerAtOutgoingSec: Number(startSec.toFixed(3)),
+      triggerAtOutgoingSec: startSec,
+      handoffOutgoingSec: Number((startSec + 0.06).toFixed(3)),
       outgoingEndSec: Number(totalDur.toFixed(3)),
       incomingEntrySec: 0,
       durationSec: 0.12,
+      handoffProgressRatio: 0.5,
       tempoRatio: 1.0,
       preservePitch: true,
       gainCompensationDb: 0,
       outgoingBassCutDb: 0,
       incomingBassStartDb: 0,
       outgoingHighPassHz: 20,
+      echoOutWetGain: 0,
+      echoDelayMs: 360,
       beatAligned: false,
+      beatAlignmentConfidence: 1,
+      phraseConfidence: 1,
+      harmonicConfidence: 1,
+      qualityScore: 0.96,
+      estimatedRisk: 0.04,
       bpmA: outgoingAnalysis?.bpm ?? null,
       bpmB: incomingAnalysis?.bpm ?? null,
       keyA: outgoingAnalysis?.key?.camelot ?? null,
       keyB: incomingAnalysis?.key?.camelot ?? null,
-      reason: 'Consecutive tracks from the same album — preserving gapless album flow.'
+      reason: 'Consecutive album cuts — preserving gapless flow.'
     };
   }
 
+  // MODE B: SMOOTH MODE (Simple, immediate, reliable loudness-matched S-curve crossfade)
+  if (config.style === 'smooth') {
+    const targetFade = Math.max(1.5, Math.min(10, config.crossfadeFallbackSec || 4.5));
+    const safeDur = Number(Math.max(0.8, Math.min(targetFade, remainingSec - 0.25)).toFixed(2));
+    const triggerSec =
+      mode === 'manual'
+        ? Number(Math.min(effectiveTrackEnd - safeDur - 0.1, currentTimeSec + 0.12).toFixed(3))
+        : Number(Math.max(currentTimeSec + 0.15, effectiveTrackEnd - safeDur - 0.25).toFixed(3));
+    const clampedTrigger = Number(Math.max(currentTimeSec + 0.05, triggerSec).toFixed(3));
+
+    return {
+      id: makePlanId(outgoingTrack.id, incomingTrack.id, 'smooth-crossfade'),
+      strategy: 'smooth-crossfade',
+      curveShape: 'dj_s_curve',
+      scores: {
+        rhythmCompatibility: 0.6,
+        phraseCompatibility: 0.6,
+        harmonicCompatibility: 0.6,
+        energyCompatibility: 0.65,
+        audioReadiness: 1.0,
+        vocalCollisionPenalty: 0,
+        excessiveTempoPenalty: 0,
+        lowConfidencePenalty: 0,
+        contentSkipPenalty: 0,
+        totalScore: 0.72
+      },
+      triggerAtOutgoingSec: clampedTrigger,
+      handoffOutgoingSec: Number((clampedTrigger + safeDur * 0.5).toFixed(3)),
+      outgoingEndSec: Number(Math.min(effectiveTrackEnd, clampedTrigger + safeDur).toFixed(3)),
+      incomingEntrySec: Number((incomingAnalysis?.silenceStartSec ?? 0).toFixed(3)),
+      durationSec: safeDur,
+      handoffProgressRatio: 0.5,
+      tempoRatio: 1.0,
+      preservePitch: true,
+      gainCompensationDb,
+      outgoingBassCutDb: 0,
+      incomingBassStartDb: 0,
+      outgoingHighPassHz: 20,
+      echoOutWetGain: 0,
+      echoDelayMs: 360,
+      beatAligned: false,
+      beatAlignmentConfidence: 0,
+      phraseConfidence: 0.5,
+      harmonicConfidence: 0.5,
+      qualityScore: 0.76,
+      estimatedRisk: 0.15,
+      bpmA: outgoingAnalysis?.bpm ?? null,
+      bpmB: incomingAnalysis?.bpm ?? null,
+      keyA: outgoingAnalysis?.key?.camelot ?? null,
+      keyB: incomingAnalysis?.key?.camelot ?? null,
+      reason: 'Smooth Mode — constant-loudness S-curve crossfade'
+    };
+  }
+
+  // MODE A: INTELLIGENT DJ TRANSITION ENGINE
   const outConf = outgoingAnalysis?.tempoConfidence ?? 0;
   const inConf = incomingAnalysis?.tempoConfidence ?? 0;
 
@@ -234,219 +314,328 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     config.tempoAdjustment && capabilities.pitchPreservingTempo,
     config.maxTempoPercent
   );
-
   const harmEval = evaluateHarmonicCompatibility(outgoingAnalysis?.key, incomingAnalysis?.key);
+  const genreHint = inferGenreBehavior(outgoingAnalysis, incomingAnalysis);
 
-  const vocalOutro = outgoingAnalysis?.vocalRatioOutro ?? 0.35;
-  const vocalIntro = incomingAnalysis?.vocalRatioIntro ?? 0.35;
-  const vocalCollisionRisk = Math.min(1, vocalOutro * vocalIntro * 2.2);
+  const waitWindowSec = mode === 'manual' ? Math.max(6, Math.min(16, config.maxWaitWindowSec ?? 12)) : 16;
 
-  const energyOut = outgoingAnalysis?.energyOutro ?? 0.55;
-  const energyIn = incomingAnalysis?.energyIntro ?? 0.55;
-  const energyCompatibility = Math.max(0.2, 1 - Math.abs(energyOut - energyIn));
+  // 1. Score all candidate (Exit Cue, Entry Cue) pairs using LumenCuePointEngine
+  const rankedPairs: CuePairEvaluation[] = LumenCuePointEngine.rankCuePairs({
+    outgoingAnalysis,
+    incomingAnalysis,
+    currentTimeSec,
+    outgoingDurationSec: effectiveTrackEnd,
+    mode,
+    maxWaitWindowSec: waitWindowSec,
+    tempoScore: tempoEval.rhythmScore,
+    harmonicScore: harmEval.score,
+    capabilities
+  });
 
-  const phraseCompatibility =
-    outgoingAnalysis?.phrases?.length && incomingAnalysis?.phrases?.length ? 0.85 : 0.55;
-  const audioReadiness = capabilities.dualDeckAudio && capabilities.scheduledGainAutomation ? 1.0 : 0.65;
-  const lowConfidencePenalty = outConf < 0.3 || inConf < 0.3 ? 0.32 : 0;
+  const bestPairs = rankedPairs.slice(0, 3);
+  const candidatePlans: AutoMixPlan[] = [];
 
-  const totalScore = Number(
-    Math.max(
-      0,
-      Math.min(
-        1,
-        (tempoEval.rhythmScore * 0.32 +
-          phraseCompatibility * 0.2 +
-          harmEval.score * 0.16 +
-          energyCompatibility * 0.16 +
-          audioReadiness * 0.16 -
-          vocalCollisionRisk * 0.26 -
-          tempoEval.tempoPenalty * 0.2 -
-          lowConfidencePenalty * 0.35)
-      )
-    ).toFixed(3)
-  );
-
-  const scores: TransitionScoreBreakdown = {
-    rhythmCompatibility: tempoEval.rhythmScore,
-    phraseCompatibility,
-    harmonicCompatibility: harmEval.score,
-    energyCompatibility: Number(energyCompatibility.toFixed(3)),
-    audioReadiness,
-    vocalCollisionPenalty: Number(vocalCollisionRisk.toFixed(3)),
-    excessiveTempoPenalty: tempoEval.tempoPenalty,
-    lowConfidencePenalty,
-    totalScore
-  };
-
-  // Select Strategy 1..4 based on capabilities, analysis confidence, tempo & vocal compatibility
-  let strategy: MixStrategy;
-  const canBeatMatch =
+  const canBeatSync =
     config.beatMatching &&
     tempoEval.beatMatchEligible &&
-    outConf >= 0.38 &&
-    inConf >= 0.38 &&
+    outConf >= 0.34 &&
+    inConf >= 0.34 &&
     (outgoingAnalysis?.beats?.length ?? 0) >= 4 &&
-    (incomingAnalysis?.beats?.length ?? 0) >= 4;
+    (incomingAnalysis?.beats?.length ?? 0) >= 3;
 
-  if (canBeatMatch && vocalCollisionRisk < 0.65) {
-    strategy = 'beat_matched_blend';
-  } else if (phraseCompatibility >= 0.75 && vocalCollisionRisk < 0.6 && totalScore >= 0.45) {
-    strategy = 'phrase_aware_crossfade';
-  } else if (vocalCollisionRisk >= 0.58 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 12)) {
-    strategy = 'short_clean_transition';
-  } else {
-    strategy = 'equal_power_crossfade';
-  }
+  const hasReliableStructure =
+    (outgoingAnalysis?.phrases?.length ?? 0) >= 1 &&
+    (outgoingAnalysis?.capability !== 'metadata_only');
 
-  // Choose transition duration T & curve envelope adapted to strategy, Spotify/Apple Music phrasing, and remaining time
-  let baseDuration = Math.max(1.8, Math.min(11, config.crossfadeFallbackSec || 4.8));
-  let curveShape: 'dj_s_curve' | 'equal_power' | 'short_clean' = 'equal_power';
-  if (strategy === 'beat_matched_blend') {
-    curveShape = 'equal_power';
-    baseDuration =
-      config.style === 'energetic'
-        ? mode === 'manual' ? 4.2 : 6.0
-        : config.style === 'smooth'
-          ? mode === 'manual' ? 6.8 : 9.6
-          : mode === 'manual' ? 5.6 : 8.0;
-  } else if (strategy === 'phrase_aware_crossfade') {
-    curveShape = 'dj_s_curve';
-    baseDuration = config.style === 'smooth'
-      ? mode === 'manual' ? 5.4 : 7.5
-      : mode === 'manual' ? 4.2 : 6.4;
-  } else if (strategy === 'equal_power_crossfade') {
-    curveShape = 'dj_s_curve';
-    baseDuration = mode === 'manual' ? 3.2 : Math.max(3.4, Math.min(6.0, config.crossfadeFallbackSec || 4.5));
-  } else if (strategy === 'short_clean_transition') {
-    curveShape = 'short_clean';
-    baseDuration = 1.8;
-  }
+  const bassHeavyOut = (outgoingAnalysis?.bassRatioAvg ?? 0.34) >= 0.28;
+  const bassHeavyIn = (incomingAnalysis?.bassRatioAvg ?? 0.34) >= 0.28;
+  const beatPeriodMs = outgoingAnalysis?.bpm ? Math.round((60 / outgoingAnalysis.bpm) * 750) : 375;
 
-  // Respect track remaining length & detected trailing silence bounds cleanly
-  const effectiveTrackEnd = outgoingAnalysis?.silenceEndSec && outgoingAnalysis.silenceEndSec > totalDur * 0.65
-    ? Math.min(totalDur, outgoingAnalysis.silenceEndSec)
-    : totalDur;
-  const effectiveRemaining = Math.max(0.8, effectiveTrackEnd - currentTimeSec);
-  const maxSafeDur = Math.max(0.8, effectiveRemaining - (mode === 'manual' ? 0.45 : 0.3));
-  const durationSec = Number(Math.max(0.8, Math.min(baseDuration, maxSafeDur)).toFixed(2));
-
-  // Determine outgoing start timestamp
-  let triggerAtOutgoingSec = currentTimeSec + 0.15;
-  let beatAligned = false;
-
-  if (mode === 'manual') {
-    // Manual Mix Next: lock onto nearest upcoming downbeat/beat inside a crisp 0.25s..2.8s window
-    const leadMin = currentTimeSec + 0.25;
-    const leadMax = Math.min(effectiveTrackEnd - durationSec - 0.12, currentTimeSec + 2.8);
-    if (strategy === 'beat_matched_blend' && outgoingAnalysis && leadMax > leadMin) {
-      const hit = findBoundaryInWindow(outgoingAnalysis.beats, outgoingAnalysis.downbeats, leadMin, leadMax);
-      if (hit) {
-        triggerAtOutgoingSec = hit.timeSec;
-        beatAligned = true;
-      } else {
-        triggerAtOutgoingSec = Math.min(leadMax, currentTimeSec + 0.3);
-      }
-    } else {
-      triggerAtOutgoingSec = Math.min(effectiveTrackEnd - durationSec, currentTimeSec + 0.22);
-    }
-  } else {
-    // Automatic AutoMix: trigger cleanly at the natural outro phrase boundary (not clipped silence)
-    const idealStart = Math.max(
-      currentTimeSec + 0.25,
-      Math.min(effectiveTrackEnd - durationSec - 0.4, outgoingAnalysis?.outroStartSec || effectiveTrackEnd - durationSec - 1.2)
+  for (const pair of bestPairs) {
+    const triggerSec = Number(
+      Math.max(currentTimeSec + 0.08, Math.min(effectiveTrackEnd - 0.85, pair.exitCue.timeSec)).toFixed(3)
     );
-    if (strategy === 'beat_matched_blend' && outgoingAnalysis) {
-      const hit = findBoundaryInWindow(outgoingAnalysis.beats, outgoingAnalysis.downbeats, idealStart - 4, effectiveTrackEnd - durationSec - 0.2);
-      if (hit) {
-        triggerAtOutgoingSec = hit.timeSec;
-        beatAligned = true;
-      } else {
-        triggerAtOutgoingSec = effectiveTrackEnd - durationSec - 0.25;
-      }
-    } else {
-      triggerAtOutgoingSec = Math.max(currentTimeSec + 0.2, effectiveTrackEnd - durationSec - 0.3);
+    const maxSafeDur = Math.max(0.9, effectiveTrackEnd - triggerSec - 0.25);
+    const entrySec = Number(Math.max(0, pair.entryCue.timeSec).toFixed(3));
+    const vocalRisk = pair.vocalOverlapRisk;
+
+    const buildScores = (strategyBias: number): TransitionScoreBreakdown => ({
+      rhythmCompatibility: tempoEval.rhythmScore,
+      phraseCompatibility: pair.phraseAlignmentScore,
+      harmonicCompatibility: harmEval.score,
+      energyCompatibility: pair.energyContinuityScore,
+      audioReadiness: capabilities.dualDeckAudio ? 1.0 : 0.65,
+      vocalCollisionPenalty: vocalRisk,
+      excessiveTempoPenalty: tempoEval.tempoPenalty,
+      lowConfidencePenalty: outConf < 0.3 || inConf < 0.3 ? 0.25 : 0,
+      contentSkipPenalty: pair.contentSkipPenalty,
+      totalScore: Number(Math.max(0, Math.min(1, pair.pairScore + strategyBias)).toFixed(3))
+    });
+
+    // Candidate Strategy 1: Bass-Swap Transition (for rhythmic grooves with sub-bass weight & low vocal clash)
+    if (canBeatSync && bassHeavyOut && bassHeavyIn && vocalRisk < 0.56 && capabilities.dynamicEqCrossfade) {
+      const targetDur = genreHint === 'electronic_groove' ? 8.2 : 6.4;
+      const dur = Number(Math.max(2.2, Math.min(targetDur, maxSafeDur)).toFixed(2));
+      const sc = buildScores(genreHint === 'electronic_groove' ? 0.1 : 0.05);
+      candidatePlans.push({
+        id: makePlanId(outgoingTrack.id, incomingTrack.id, 'bass-swap'),
+        strategy: 'bass-swap',
+        curveShape: 'equal_power',
+        scores: sc,
+        triggerAtOutgoingSec: triggerSec,
+        handoffOutgoingSec: Number((triggerSec + dur * 0.48).toFixed(3)),
+        outgoingEndSec: Number(Math.min(effectiveTrackEnd, triggerSec + dur).toFixed(3)),
+        incomingEntrySec: entrySec,
+        durationSec: dur,
+        handoffProgressRatio: 0.48,
+        tempoRatio: tempoEval.ratioBtoA,
+        preservePitch: true,
+        gainCompensationDb,
+        outgoingBassCutDb: -10.5,
+        incomingBassStartDb: -11.0,
+        outgoingHighPassHz: 240,
+        echoOutWetGain: 0,
+        echoDelayMs: beatPeriodMs,
+        beatAligned: pair.exitCue.isDownbeat,
+        beatAlignmentConfidence: Math.min(outConf, inConf),
+        phraseConfidence: pair.phraseAlignmentScore,
+        harmonicConfidence: harmEval.score,
+        qualityScore: sc.totalScore,
+        estimatedRisk: Number((vocalRisk * 0.5 + tempoEval.tempoPenalty).toFixed(3)),
+        bpmA: outgoingAnalysis?.bpm ?? null,
+        bpmB: incomingAnalysis?.bpm ?? null,
+        keyA: outgoingAnalysis?.key?.camelot ?? null,
+        keyB: incomingAnalysis?.key?.camelot ?? null,
+        genreHint,
+        reason: `Bass-swap transition (${outgoingAnalysis?.bpm}→${incomingAnalysis?.bpm} BPM${pair.exitCue.isDownbeat ? ', phrase downbeat locked' : ''})`
+      });
+    }
+
+    // Candidate Strategy 2: Beat-Matched Blend (harmonic / melodic phrase overlap)
+    if (canBeatSync && vocalRisk < 0.62) {
+      const targetDur = harmEval.score >= 0.85 ? 7.6 : 5.4;
+      const dur = Number(Math.max(2.0, Math.min(targetDur, maxSafeDur)).toFixed(2));
+      const sc = buildScores(harmEval.score >= 0.85 ? 0.08 : 0.03);
+      candidatePlans.push({
+        id: makePlanId(outgoingTrack.id, incomingTrack.id, 'beat-blend'),
+        strategy: 'beat-blend',
+        curveShape: 'equal_power',
+        scores: sc,
+        triggerAtOutgoingSec: triggerSec,
+        handoffOutgoingSec: Number((triggerSec + dur * 0.5).toFixed(3)),
+        outgoingEndSec: Number(Math.min(effectiveTrackEnd, triggerSec + dur).toFixed(3)),
+        incomingEntrySec: entrySec,
+        durationSec: dur,
+        handoffProgressRatio: 0.5,
+        tempoRatio: tempoEval.ratioBtoA,
+        preservePitch: true,
+        gainCompensationDb,
+        outgoingBassCutDb: capabilities.dynamicEqCrossfade ? -8.5 : 0,
+        incomingBassStartDb: capabilities.dynamicEqCrossfade ? -9.5 : 0,
+        outgoingHighPassHz: capabilities.dynamicEqCrossfade ? 220 : 20,
+        echoOutWetGain: 0,
+        echoDelayMs: beatPeriodMs,
+        beatAligned: pair.exitCue.isDownbeat,
+        beatAlignmentConfidence: Math.min(outConf, inConf),
+        phraseConfidence: pair.phraseAlignmentScore,
+        harmonicConfidence: harmEval.score,
+        qualityScore: sc.totalScore,
+        estimatedRisk: Number((vocalRisk * 0.55 + tempoEval.tempoPenalty).toFixed(3)),
+        bpmA: outgoingAnalysis?.bpm ?? null,
+        bpmB: incomingAnalysis?.bpm ?? null,
+        keyA: outgoingAnalysis?.key?.camelot ?? null,
+        keyB: incomingAnalysis?.key?.camelot ?? null,
+        genreHint,
+        reason: `Beat-matched blend (${outgoingAnalysis?.bpm} BPM${harmEval.score >= 0.85 && incomingAnalysis?.key ? `, ${outgoingAnalysis?.key?.camelot}→${incomingAnalysis.key.camelot}` : ''})`
+      });
+    }
+
+    // Candidate Strategy 3: Controlled Filter / Echo-Out (high vocal collision OR large tempo gap after clear phrase end)
+    if (vocalRisk >= 0.52 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 8 && hasReliableStructure)) {
+      const useEcho = capabilities.scheduledGainAutomation && (vocalRisk >= 0.55 || genreHint === 'hiphop_rhythm');
+      const dur = Number(Math.min(maxSafeDur, useEcho ? 2.1 : 2.6).toFixed(2));
+      const strategy: MixStrategy = useEcho ? 'short-echo' : 'filter-blend';
+      const sc = buildScores(0.02);
+      candidatePlans.push({
+        id: makePlanId(outgoingTrack.id, incomingTrack.id, strategy),
+        strategy,
+        curveShape: 'short_clean',
+        scores: sc,
+        triggerAtOutgoingSec: triggerSec,
+        handoffOutgoingSec: Number((triggerSec + dur * 0.42).toFixed(3)),
+        outgoingEndSec: Number(Math.min(effectiveTrackEnd, triggerSec + dur).toFixed(3)),
+        incomingEntrySec: entrySec,
+        durationSec: dur,
+        handoffProgressRatio: 0.42,
+        tempoRatio: 1.0,
+        preservePitch: true,
+        gainCompensationDb,
+        outgoingBassCutDb: capabilities.dynamicEqCrossfade ? -7.5 : 0,
+        incomingBassStartDb: 0,
+        outgoingHighPassHz: capabilities.dynamicEqCrossfade ? 340 : 20,
+        echoOutWetGain: useEcho ? 0.24 : 0,
+        echoDelayMs: Math.max(220, Math.min(580, beatPeriodMs)),
+        beatAligned: pair.exitCue.isDownbeat,
+        beatAlignmentConfidence: Math.min(outConf, inConf),
+        phraseConfidence: pair.phraseAlignmentScore,
+        harmonicConfidence: harmEval.score,
+        qualityScore: sc.totalScore,
+        estimatedRisk: 0.22,
+        bpmA: outgoingAnalysis?.bpm ?? null,
+        bpmB: incomingAnalysis?.bpm ?? null,
+        keyA: outgoingAnalysis?.key?.camelot ?? null,
+        keyB: incomingAnalysis?.key?.camelot ?? null,
+        genreHint,
+        reason: useEcho
+          ? 'Phrase handoff with subtle echo-out tail (avoids vocal overlap)'
+          : 'High-pass filter tail sweep for contrasting tempos'
+      });
+    }
+
+    // Candidate Strategy 4: Phrase-Aligned Cut (for crisp rap/pop phrase handoffs)
+    if (pair.exitCue.isDownbeat && (genreHint === 'hiphop_rhythm' || vocalRisk >= 0.46)) {
+      const dur = Number(Math.min(maxSafeDur, 1.35).toFixed(2));
+      const sc = buildScores(genreHint === 'hiphop_rhythm' ? 0.04 : -0.02);
+      candidatePlans.push({
+        id: makePlanId(outgoingTrack.id, incomingTrack.id, 'phrase-cut'),
+        strategy: 'phrase-cut',
+        curveShape: 'short_clean',
+        scores: sc,
+        triggerAtOutgoingSec: triggerSec,
+        handoffOutgoingSec: Number((triggerSec + dur * 0.45).toFixed(3)),
+        outgoingEndSec: Number(Math.min(effectiveTrackEnd, triggerSec + dur).toFixed(3)),
+        incomingEntrySec: entrySec,
+        durationSec: dur,
+        handoffProgressRatio: 0.45,
+        tempoRatio: 1.0,
+        preservePitch: true,
+        gainCompensationDb,
+        outgoingBassCutDb: capabilities.dynamicEqCrossfade ? -6.0 : 0,
+        incomingBassStartDb: 0,
+        outgoingHighPassHz: capabilities.dynamicEqCrossfade ? 200 : 20,
+        echoOutWetGain: 0,
+        echoDelayMs: beatPeriodMs,
+        beatAligned: true,
+        beatAlignmentConfidence: Math.min(outConf, inConf),
+        phraseConfidence: pair.phraseAlignmentScore,
+        harmonicConfidence: harmEval.score,
+        qualityScore: sc.totalScore,
+        estimatedRisk: 0.18,
+        bpmA: outgoingAnalysis?.bpm ?? null,
+        bpmB: incomingAnalysis?.bpm ?? null,
+        keyA: outgoingAnalysis?.key?.camelot ?? null,
+        keyB: incomingAnalysis?.key?.camelot ?? null,
+        genreHint,
+        reason: 'Phrase-aligned fast cut on downbeat'
+      });
+    }
+
+    // Candidate Strategy 5: Energy-Matched S-Curve Blend (when structure/energy is known even without identical tempo)
+    if (hasReliableStructure) {
+      const dur = Number(Math.min(maxSafeDur, genreHint === 'ambient_ballad' ? 4.8 : 4.2).toFixed(2));
+      const sc = buildScores(-0.01);
+      candidatePlans.push({
+        id: makePlanId(outgoingTrack.id, incomingTrack.id, 'energy-blend'),
+        strategy: 'energy-blend',
+        curveShape: 'dj_s_curve',
+        scores: sc,
+        triggerAtOutgoingSec: triggerSec,
+        handoffOutgoingSec: Number((triggerSec + dur * 0.5).toFixed(3)),
+        outgoingEndSec: Number(Math.min(effectiveTrackEnd, triggerSec + dur).toFixed(3)),
+        incomingEntrySec: entrySec,
+        durationSec: dur,
+        handoffProgressRatio: 0.5,
+        tempoRatio: 1.0,
+        preservePitch: true,
+        gainCompensationDb,
+        outgoingBassCutDb: capabilities.dynamicEqCrossfade ? -6.0 : 0,
+        incomingBassStartDb: capabilities.dynamicEqCrossfade ? -6.5 : 0,
+        outgoingHighPassHz: capabilities.dynamicEqCrossfade ? 180 : 20,
+        echoOutWetGain: 0,
+        echoDelayMs: beatPeriodMs,
+        beatAligned: pair.exitCue.isDownbeat,
+        beatAlignmentConfidence: Math.min(outConf, inConf),
+        phraseConfidence: pair.phraseAlignmentScore,
+        harmonicConfidence: harmEval.score,
+        qualityScore: sc.totalScore,
+        estimatedRisk: 0.24,
+        bpmA: outgoingAnalysis?.bpm ?? null,
+        bpmB: incomingAnalysis?.bpm ?? null,
+        keyA: outgoingAnalysis?.key?.camelot ?? null,
+        keyB: incomingAnalysis?.key?.camelot ?? null,
+        genreHint,
+        reason: 'Energy-matched S-curve blend with low-end contour'
+      });
     }
   }
 
-  triggerAtOutgoingSec = Number(Math.max(currentTimeSec + 0.05, Math.min(effectiveTrackEnd - 0.45, triggerAtOutgoingSec)).toFixed(3));
-  const outgoingEndSec = Number(Math.min(effectiveTrackEnd, triggerAtOutgoingSec + durationSec).toFixed(3));
-
-  // Incoming entry point: trim dead air and skip quiet ambient intros onto the opening rhythmic drop when beat-matching
-  let incomingEntrySec = incomingAnalysis?.silenceStartSec ?? 0;
-  if (strategy === 'beat_matched_blend') {
-    if (
-      (config.style === 'energetic' || mode === 'manual') &&
-      typeof incomingAnalysis?.openingDropSec === 'number' &&
-      incomingAnalysis.openingDropSec >= incomingEntrySec &&
-      incomingAnalysis.openingDropSec <= 10.5
-    ) {
-      incomingEntrySec = incomingAnalysis.openingDropSec;
-    } else if (incomingAnalysis?.downbeats?.length) {
-      const firstDownbeat = incomingAnalysis.downbeats[0];
-      if (firstDownbeat >= incomingEntrySec && firstDownbeat <= 12) {
-        incomingEntrySec = firstDownbeat;
-      }
-    }
-  } else if (vocalCollisionRisk >= 0.55 && incomingAnalysis?.introEndSec && incomingAnalysis.introEndSec < 12) {
-    incomingEntrySec = Math.max(incomingEntrySec, incomingAnalysis.silenceStartSec ?? 0);
-  }
-  incomingEntrySec = Number(Math.max(0, incomingEntrySec).toFixed(3));
-
-  // Loudness compensation clamped conservatively (-5dB .. +4dB) to prevent volume jumps
-  const outLufs = outgoingAnalysis?.loudnessLufs ?? -14;
-  const inLufs = incomingAnalysis?.loudnessLufs ?? -14;
-  const gainCompensationDb = Number(Math.max(-5, Math.min(4, outLufs - inLufs)).toFixed(2));
-
-  // Dynamic bass-swap & high-pass sweeps for transparent low-end transitions without double-kick mud
-  const useEqSwap = capabilities.dynamicEqCrossfade && (strategy === 'beat_matched_blend' || strategy === 'phrase_aware_crossfade');
-  const outgoingBassCutDb = useEqSwap ? -9.5 : 0;
-  const incomingBassStartDb = useEqSwap ? -10.5 : 0;
-  const outgoingHighPassHz = useEqSwap ? (strategy === 'beat_matched_blend' ? 280 : 190) : 20;
-
-  const reasonParts: string[] = [];
-  if (strategy === 'beat_matched_blend') {
-    reasonParts.push(
-      tempoEval.pctDiff <= 0.3
-        ? `Beat-matched (${outgoingAnalysis?.bpm} BPM)`
-        : `Beat-matched (${outgoingAnalysis?.bpm} → ${incomingAnalysis?.bpm} BPM${tempoEval.ratioBtoA !== 1 ? `, ${((tempoEval.ratioBtoA - 1) * 100).toFixed(1)}% tempo match` : ''})`
-    );
-    if (beatAligned) reasonParts.push('downbeat locked');
-    if (harmEval.score >= 0.9 && outgoingAnalysis?.key && incomingAnalysis?.key) {
-      reasonParts.push(`${outgoingAnalysis.key.camelot}→${incomingAnalysis.key.camelot} harmonic`);
-    }
-    if (useEqSwap) reasonParts.push('bass-swap + HPF sweep');
-  } else if (strategy === 'phrase_aware_crossfade') {
-    reasonParts.push('Phrase-aligned S-curve blend with dynamic EQ');
-  } else if (strategy === 'short_clean_transition') {
-    reasonParts.push(
-      vocalCollisionRisk >= 0.58
-        ? 'Short clean overlap to avoid vocal collision'
-        : 'Short clean transition for contrasting tempos'
-    );
-  } else {
-    reasonParts.push('Smooth loudness-compensated S-curve crossfade');
-  }
-
-  return {
-    strategy,
-    curveShape,
-    scores,
-    triggerAtOutgoingSec,
-    outgoingEndSec,
-    incomingEntrySec,
-    durationSec,
-    tempoRatio: strategy === 'beat_matched_blend' ? tempoEval.ratioBtoA : 1.0,
+  // Always include safe Smooth Crossfade Fallback candidate in pool
+  const fbTrigger = Number(Math.max(currentTimeSec + 0.15, Math.min(effectiveTrackEnd - 1.2, bestPairs[0]?.exitCue.timeSec ?? currentTimeSec + 0.25)).toFixed(3));
+  const fbDur = Number(Math.max(1.2, Math.min(config.crossfadeFallbackSec || 4.0, effectiveTrackEnd - fbTrigger - 0.2)).toFixed(2));
+  candidatePlans.push({
+    id: makePlanId(outgoingTrack.id, incomingTrack.id, 'smooth-crossfade'),
+    strategy: 'smooth-crossfade',
+    curveShape: 'dj_s_curve',
+    scores: {
+      rhythmCompatibility: tempoEval.rhythmScore,
+      phraseCompatibility: 0.45,
+      harmonicCompatibility: harmEval.score,
+      energyCompatibility: 0.55,
+      audioReadiness: 0.85,
+      vocalCollisionPenalty: 0,
+      excessiveTempoPenalty: 0,
+      lowConfidencePenalty: outConf < 0.3 || inConf < 0.3 ? 0.3 : 0,
+      contentSkipPenalty: 0,
+      totalScore: 0.52
+    },
+    triggerAtOutgoingSec: fbTrigger,
+    handoffOutgoingSec: Number((fbTrigger + fbDur * 0.5).toFixed(3)),
+    outgoingEndSec: Number(Math.min(effectiveTrackEnd, fbTrigger + fbDur).toFixed(3)),
+    incomingEntrySec: Number((incomingAnalysis?.silenceStartSec ?? 0).toFixed(3)),
+    durationSec: fbDur,
+    handoffProgressRatio: 0.5,
+    tempoRatio: 1.0,
     preservePitch: true,
     gainCompensationDb,
-    outgoingBassCutDb,
-    incomingBassStartDb,
-    outgoingHighPassHz,
-    beatAligned,
+    outgoingBassCutDb: 0,
+    incomingBassStartDb: 0,
+    outgoingHighPassHz: 20,
+    echoOutWetGain: 0,
+    echoDelayMs: beatPeriodMs,
+    beatAligned: false,
+    beatAlignmentConfidence: Math.min(outConf, inConf),
+    phraseConfidence: 0.45,
+    harmonicConfidence: harmEval.score,
+    qualityScore: 0.52,
+    estimatedRisk: 0.2,
     bpmA: outgoingAnalysis?.bpm ?? null,
     bpmB: incomingAnalysis?.bpm ?? null,
     keyA: outgoingAnalysis?.key?.camelot ?? null,
     keyB: incomingAnalysis?.key?.camelot ?? null,
-    reason: reasonParts.join(' • ')
-  };
+    genreHint,
+    fallbackReason:
+      outgoingAnalysis?.capability === 'metadata_only' || incomingAnalysis?.capability === 'metadata_only'
+        ? 'Audio analysis restricted on stream — safe loudness-compensated crossfade'
+        : 'Safe fallback crossfade selected',
+    reason: 'Smooth loudness-compensated S-curve crossfade'
+  });
+
+  // 2. Plan, Verify, Repair & Select highest-scoring verified candidate!
+  const verified = LumenTransitionQualityEvaluator.selectBestVerifiedPlan({
+    candidates: candidatePlans,
+    outgoingAnalysis,
+    incomingAnalysis,
+    outgoingPcmTail,
+    incomingPcmIntro,
+    sampleRate
+  });
+
+  return verified.plan;
 }
+
+export const LumenIntelligentMixPlanner = {
+  planAutoMixTransition,
+  evaluateTempoCompatibility,
+  evaluateHarmonicCompatibility,
+  isGaplessAlbumPair
+};

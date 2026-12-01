@@ -42,6 +42,19 @@ export class AudioEngine {
   private static mixEqB: BiquadFilterNode | null = null;
   private static mixHpfA: BiquadFilterNode | null = null;
   private static mixHpfB: BiquadFilterNode | null = null;
+  private static mixEchoSendA: GainNode | null = null;
+  private static mixEchoSendB: GainNode | null = null;
+  private static echoDelayNode: DelayNode | null = null;
+  private static echoFeedbackNode: GainNode | null = null;
+  private static echoFilterNode: BiquadFilterNode | null = null;
+  private static liveRingBuf = new Float32Array(11025 * 14);
+  private static liveRingWritePos = 0;
+  private static liveRingCount = 0;
+  private static liveRingRate = 11025;
+  private static liveRingTrackId: string | null = null;
+  private static liveRingLastTrackPosSec = 0;
+  private static liveRingAccum = 0;
+  private static liveRingDecim = 4;
   private static clarityFilters: BiquadFilterNode[] = [];
   private static eqFilters: BiquadFilterNode[] = [];
   private static compressorNode: DynamicsCompressorNode | null = null;
@@ -491,6 +504,29 @@ export class AudioEngine {
       // Connect both deck transition filter chains into Studio Clarity -> 10-Band EQ
       this.mixHpfA.connect(clarityLow);
       this.mixHpfB.connect(clarityLow);
+
+      // Subtle DJ Echo-Out Delay Bus for Strategy 'short-echo' (transparent zero send when idle)
+      this.mixEchoSendA = this.ctx.createGain();
+      this.mixEchoSendB = this.ctx.createGain();
+      this.mixEchoSendA.gain.value = 0;
+      this.mixEchoSendB.gain.value = 0;
+      this.echoDelayNode = this.ctx.createDelay(1.2);
+      this.echoDelayNode.delayTime.value = 0.375;
+      this.echoFeedbackNode = this.ctx.createGain();
+      this.echoFeedbackNode.gain.value = 0.34;
+      this.echoFilterNode = this.ctx.createBiquadFilter();
+      this.echoFilterNode.type = 'lowpass';
+      this.echoFilterNode.frequency.value = 2400;
+
+      this.mixHpfA.connect(this.mixEchoSendA);
+      this.mixHpfB.connect(this.mixEchoSendB);
+      this.mixEchoSendA.connect(this.echoDelayNode);
+      this.mixEchoSendB.connect(this.echoDelayNode);
+      this.echoDelayNode.connect(this.echoFilterNode);
+      this.echoFilterNode.connect(clarityLow);
+      this.echoFilterNode.connect(this.echoFeedbackNode);
+      this.echoFeedbackNode.connect(this.echoDelayNode);
+
       clarityHigh.connect(this.eqFilters[0]);
 
       for (let i = 0; i < this.eqFilters.length - 1; i++) {
@@ -521,6 +557,45 @@ export class AudioEngine {
 
       // Route through Real-Time Karaoke Engine (vocal cancellation DSP node)
       KaraokeEngine.initInAudioGraph(this.ctx, this.analyserNode, this.ctx.destination);
+
+      // Zero-network contiguous 14s PCM ring capture tap (~11,025 Hz mono) for real-time phase & beat DSP
+      try {
+        const sr = this.ctx.sampleRate || 44100;
+        this.liveRingDecim = Math.max(1, Math.round(sr / 11025));
+        this.liveRingRate = Math.max(8000, Math.round(sr / this.liveRingDecim));
+        const maxCap = this.liveRingRate * 14;
+        if (this.liveRingBuf.length !== maxCap) {
+          this.liveRingBuf = new Float32Array(maxCap);
+        }
+        const tapNode = this.ctx.createScriptProcessor(2048, 1, 1);
+        const silentTapSink = this.ctx.createGain();
+        silentTapSink.gain.value = 0;
+        tapNode.onaudioprocess = (ev) => {
+          if (!this.currentTrack || this.isCrossfading || this.audio.paused) return;
+          if (this.liveRingTrackId !== this.currentTrack.id) {
+            this.liveRingTrackId = this.currentTrack.id;
+            this.liveRingWritePos = 0;
+            this.liveRingCount = 0;
+            this.liveRingAccum = 0;
+          }
+          const ch = ev.inputBuffer.getChannelData(0);
+          const decim = this.liveRingDecim;
+          const cap = this.liveRingBuf.length;
+          for (let i = 0; i < ch.length; i++) {
+            this.liveRingAccum++;
+            if (this.liveRingAccum >= decim) {
+              this.liveRingAccum = 0;
+              this.liveRingBuf[this.liveRingWritePos] = ch[i];
+              this.liveRingWritePos = (this.liveRingWritePos + 1) % cap;
+              if (this.liveRingCount < cap) this.liveRingCount++;
+            }
+          }
+          this.liveRingLastTrackPosSec = this.audio.currentTime || 0;
+        };
+        this.masterGainNode.connect(tapNode);
+        tapNode.connect(silentTapSink);
+        silentTapSink.connect(this.ctx.destination);
+      } catch (_) {}
 
       // Desktop & Web Audio Keep-Alive: prevents OS audio subsystem and Chromium background renderer suspension
       try {
@@ -2575,6 +2650,40 @@ export class AudioEngine {
     return null;
   }
 
+  /**
+   * Returns contiguous downsampled mono PCM from the live Web Audio ring tap for expectedTrackId,
+   * anchored strictly to the exact track timestamp captureEndPosSec (0 extra network bytes).
+   */
+  static getContiguousLiveAudioCapture(expectedTrackId: string): {
+    samples: Float32Array;
+    sampleRate: number;
+    captureEndPosSec: number;
+  } | null {
+    if (
+      isNativeAndroid() ||
+      this.liveRingTrackId !== expectedTrackId ||
+      this.liveRingCount < this.liveRingRate * 4.2
+    ) {
+      return null;
+    }
+    const len = this.liveRingCount;
+    const cap = this.liveRingBuf.length;
+    const out = new Float32Array(len);
+    const startIdx = (this.liveRingWritePos - len + cap) % cap;
+    if (startIdx + len <= cap) {
+      out.set(this.liveRingBuf.subarray(startIdx, startIdx + len), 0);
+    } else {
+      const firstPart = cap - startIdx;
+      out.set(this.liveRingBuf.subarray(startIdx, cap), 0);
+      out.set(this.liveRingBuf.subarray(0, len - firstPart), firstPart);
+    }
+    return {
+      samples: out,
+      sampleRate: this.liveRingRate,
+      captureEndPosSec: this.liveRingLastTrackPosSec || this.audio.currentTime || 0
+    };
+  }
+
   static sampleLiveTimeDomainBuffer(samplesTarget = 4096): Promise<{ samples: Float32Array; sampleRate: number } | null> {
     if (!this.analyserNode || !this.ctx || isNativeAndroid()) {
       return Promise.resolve(null);
@@ -2714,12 +2823,18 @@ export class AudioEngine {
     onMetadataHandoff: (incoming: Track) => void;
     onComplete: () => void;
     onCancelOrError: (reason?: string) => void;
+    onExecutionMetrics?: (metrics: {
+      scheduledStartMs: number;
+      actualStartMs: number;
+      timingErrorMs: number;
+      bufferStatus: string;
+    }) => void;
   }): Promise<void> {
     this.init();
     this.setupAudioContext();
     this.cancelDesktopAutoMixTransition();
 
-    const { incomingTrack, resolvedUrl, plan, scheduleDelaySec = 0.03, onProgress, onMetadataHandoff, onComplete, onCancelOrError } = params;
+    const { incomingTrack, resolvedUrl, plan, scheduleDelaySec = 0.03, onProgress, onMetadataHandoff, onComplete, onCancelOrError, onExecutionMetrics } = params;
     const gen = this.playGenerationId;
 
     const outgoingDeckId = this.activeDeck;
@@ -2732,6 +2847,8 @@ export class AudioEngine {
     const incomingMixEq = incomingDeckId === 'A' ? this.mixEqA : this.mixEqB;
     const outgoingMixHpf = outgoingDeckId === 'A' ? this.mixHpfA : this.mixHpfB;
     const incomingMixHpf = incomingDeckId === 'A' ? this.mixHpfA : this.mixHpfB;
+    const outgoingEchoSend = outgoingDeckId === 'A' ? this.mixEchoSendA : this.mixEchoSendB;
+    const incomingEchoSend = incomingDeckId === 'A' ? this.mixEchoSendA : this.mixEchoSendB;
 
     const fullIncomingUrl = resolveApiUrl(resolvedUrl);
     if (incomingAudio.src !== fullIncomingUrl) {
@@ -2810,8 +2927,21 @@ export class AudioEngine {
           outgoingMixHpf.frequency.setValueAtTime(20, now);
           incomingMixHpf.frequency.setValueAtTime(20, now);
         }
+        if (outgoingEchoSend && incomingEchoSend) {
+          outgoingEchoSend.gain.cancelScheduledValues(now);
+          incomingEchoSend.gain.cancelScheduledValues(now);
+          outgoingEchoSend.gain.setValueAtTime(0, now);
+          incomingEchoSend.gain.setValueAtTime(0, now);
+        }
       }
     };
+
+    const bufferStatusLabel =
+      incomingAudio.readyState >= 4
+        ? 'HAVE_ENOUGH_DATA (Pre-buffered)'
+        : incomingAudio.readyState >= 3
+          ? 'HAVE_FUTURE_DATA (Ready)'
+          : `readyState=${incomingAudio.readyState}`;
 
     const startOffset = Math.max(0.02, Math.min(0.45, scheduleDelaySec));
 
@@ -2826,6 +2956,7 @@ export class AudioEngine {
       incomingAudio.volume = 0;
     }
 
+    const scheduledStartMs = Date.now() + Math.round(startOffset * 1000);
     if (startOffset > 0.04) {
       await new Promise((res) => setTimeout(res, Math.round(startOffset * 1000)));
     }
@@ -2848,58 +2979,77 @@ export class AudioEngine {
       return;
     }
 
-    // Start gain and EQ automation once the incoming transport is playing.
+    const actualStartMs = Date.now();
+    const timingErrorMs = actualStartMs - scheduledStartMs;
+    onExecutionMetrics?.({
+      scheduledStartMs,
+      actualStartMs,
+      timingErrorMs,
+      bufferStatus: bufferStatusLabel
+    });
+
+    // Start 128-step gain, handoff-centered EQ bass-swap, HPF, and Echo-Out curves locked strictly to ctx.currentTime!
     if (this.ctx && outgoingGain && incomingGain) {
-      const steps = 96;
+      const steps = 128;
       const outCurve = new Float32Array(steps);
       const inCurve = new Float32Array(steps);
       for (let i = 0; i < steps; i++) {
         const u = i / (steps - 1);
         if (plan.curveShape === 'dj_s_curve') {
-          // Smooth raised-cosine S-curve blend for natural texture & phrase transitions
           const s = 0.5 * (1 - Math.cos(u * Math.PI));
           outCurve[i] = Math.cos(s * Math.PI * 0.5);
           inCurve[i] = Math.sin(s * Math.PI * 0.5) * gainLinearTrim;
         } else {
-          // True constant-power crossover curve
           outCurve[i] = Math.cos(u * Math.PI * 0.5);
           inCurve[i] = Math.sin(u * Math.PI * 0.5) * gainLinearTrim;
         }
       }
 
       const startAudioTime = this.ctx.currentTime;
-      outgoingGain.gain.cancelScheduledValues(this.ctx.currentTime);
-      outgoingGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+      const handoffFraction = Math.max(0.28, Math.min(0.72, plan.handoffProgressRatio || 0.48));
+      outgoingGain.gain.cancelScheduledValues(startAudioTime);
+      outgoingGain.gain.setValueAtTime(1.0, startAudioTime);
       outgoingGain.gain.setValueCurveAtTime(outCurve, startAudioTime, fadeSec);
 
-      incomingGain.gain.cancelScheduledValues(this.ctx.currentTime);
-      incomingGain.gain.setValueAtTime(0.0, this.ctx.currentTime);
+      incomingGain.gain.cancelScheduledValues(startAudioTime);
+      incomingGain.gain.setValueAtTime(0.0, startAudioTime);
       incomingGain.gain.setValueCurveAtTime(inCurve, startAudioTime, fadeSec);
 
       if (outgoingMixEq && incomingMixEq) {
-        outgoingMixEq.gain.cancelScheduledValues(this.ctx.currentTime);
-        outgoingMixEq.gain.setValueAtTime(0, this.ctx.currentTime);
+        outgoingMixEq.gain.cancelScheduledValues(startAudioTime);
         outgoingMixEq.gain.setValueAtTime(0, startAudioTime);
-        outgoingMixEq.gain.linearRampToValueAtTime(plan.outgoingBassCutDb, startAudioTime + fadeSec * 0.58);
+        outgoingMixEq.gain.linearRampToValueAtTime(plan.outgoingBassCutDb, startAudioTime + fadeSec * (handoffFraction + 0.08));
 
-        incomingMixEq.gain.cancelScheduledValues(this.ctx.currentTime);
-        incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, this.ctx.currentTime);
-        incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, startAudioTime + fadeSec * 0.14);
-        incomingMixEq.gain.linearRampToValueAtTime(0, startAudioTime + fadeSec * 0.72);
+        incomingMixEq.gain.cancelScheduledValues(startAudioTime);
+        incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, startAudioTime);
+        incomingMixEq.gain.setValueAtTime(plan.incomingBassStartDb, startAudioTime + fadeSec * Math.max(0.08, handoffFraction - 0.18));
+        incomingMixEq.gain.linearRampToValueAtTime(0, startAudioTime + fadeSec * Math.min(0.85, handoffFraction + 0.24));
       }
 
       if (outgoingMixHpf && incomingMixHpf) {
-        incomingMixHpf.frequency.cancelScheduledValues(this.ctx.currentTime);
-        incomingMixHpf.frequency.setValueAtTime(20, this.ctx.currentTime);
+        incomingMixHpf.frequency.cancelScheduledValues(startAudioTime);
+        incomingMixHpf.frequency.setValueAtTime(20, startAudioTime);
 
-        outgoingMixHpf.frequency.cancelScheduledValues(this.ctx.currentTime);
-        outgoingMixHpf.frequency.setValueAtTime(20, this.ctx.currentTime);
+        outgoingMixHpf.frequency.cancelScheduledValues(startAudioTime);
+        outgoingMixHpf.frequency.setValueAtTime(20, startAudioTime);
         if (plan.outgoingHighPassHz > 40) {
-          outgoingMixHpf.frequency.setValueAtTime(28, startAudioTime + fadeSec * 0.18);
+          outgoingMixHpf.frequency.setValueAtTime(28, startAudioTime + fadeSec * 0.16);
           outgoingMixHpf.frequency.exponentialRampToValueAtTime(
-            Math.max(40, Math.min(400, plan.outgoingHighPassHz)),
+            Math.max(40, Math.min(420, plan.outgoingHighPassHz)),
             startAudioTime + fadeSec * 0.85
           );
+        }
+      }
+
+      if (outgoingEchoSend && incomingEchoSend && this.echoDelayNode) {
+        incomingEchoSend.gain.cancelScheduledValues(startAudioTime);
+        incomingEchoSend.gain.setValueAtTime(0, startAudioTime);
+        outgoingEchoSend.gain.cancelScheduledValues(startAudioTime);
+        outgoingEchoSend.gain.setValueAtTime(0, startAudioTime);
+        if (plan.echoOutWetGain > 0.01) {
+          this.echoDelayNode.delayTime.setValueAtTime(Math.max(0.18, Math.min(0.65, (plan.echoDelayMs || 375) / 1000)), startAudioTime);
+          outgoingEchoSend.gain.linearRampToValueAtTime(plan.echoOutWetGain, startAudioTime + fadeSec * 0.35);
+          outgoingEchoSend.gain.linearRampToValueAtTime(0, startAudioTime + fadeSec * 0.95);
         }
       }
       incomingAudio.volume = this.userVolume;
@@ -2977,6 +3127,10 @@ export class AudioEngine {
           if (outgoingMixHpf && incomingMixHpf) {
             outgoingMixHpf.frequency.setValueAtTime(20, now);
             incomingMixHpf.frequency.setValueAtTime(20, now);
+          }
+          if (outgoingEchoSend && incomingEchoSend) {
+            outgoingEchoSend.gain.setValueAtTime(0, now);
+            incomingEchoSend.gain.setValueAtTime(0, now);
           }
         }
         this.activeAutoMixCleanup = null;

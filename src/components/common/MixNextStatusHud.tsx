@@ -11,11 +11,14 @@ interface Props {
 }
 
 const STRATEGY_LABEL: Record<MixStrategy, string> = {
-  beat_matched_blend: 'Beat-Matched Blend',
-  phrase_aware_crossfade: 'Phrase S-Curve',
-  equal_power_crossfade: 'Smooth Crossfade',
-  short_clean_transition: 'Clean Cut',
-  gapless_album_preserve: 'Gapless Album'
+  'beat-blend': 'Beat-Matched Blend',
+  'bass-swap': 'Bass-Swap Transition',
+  'phrase-cut': 'Phrase-Aligned Cut',
+  'energy-blend': 'Energy Blend',
+  'filter-blend': 'Filter Tail Blend',
+  'short-echo': 'Echo-Out Handoff',
+  'smooth-crossfade': 'Smooth Crossfade',
+  'gapless': 'Gapless Album'
 };
 
 /**

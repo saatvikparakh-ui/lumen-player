@@ -49,7 +49,8 @@ import { useTvMode } from '../../hooks/useTvMode';
 import { FirebaseAuthService } from '../../services/firebaseAuthService';
 import { FirestoreService } from '../../services/firestoreService';
 import { AudioEngine, EQ_FREQUENCIES, EQ_PRESETS } from '../../services/audioEngine';
-import type { TransitionStyle } from '../../services/automix/autoMixTypes';
+import { LumenAutoMixService } from '../../services/automix/lumenAutoMixService';
+import type { TransitionDiagnosticsRecord, TransitionStyle } from '../../services/automix/autoMixTypes';
 import { PreferenceService, POPULAR_GENRES, POPULAR_VERIFIED_ARTISTS } from '../../services/preferenceService';
 import { ArtistService, AlbumMetadata } from '../../services/artistService';
 import { StreamingService } from '../../services/streamingService';
@@ -242,6 +243,13 @@ export const SettingsHubModal: React.FC<Props> = ({
 
   // Artist sort mode for listening analytics (Most Plays vs Most Time)
   const [artistSortMode, setArtistSortMode] = useState<'plays' | 'time'>('plays');
+
+  // Development-Only AutoMix Diagnostics State
+  const [showMixInspector, setShowMixInspector] = useState(false);
+  const [mixDiagHistory, setMixDiagHistory] = useState<TransitionDiagnosticsRecord[]>([]);
+  useEffect(() => {
+    return LumenAutoMixService.subscribeDiagnostics(setMixDiagHistory);
+  }, []);
 
   // Background Audio Battery Optimization State (Mobile Android)
   const [isBatteryExempt, setIsBatteryExempt] = useState<boolean | null>(null);
@@ -1265,24 +1273,30 @@ export const SettingsHubModal: React.FC<Props> = ({
                     </button>
                   </div>
 
-                  {/* Transition Style */}
+                  {/* Transition Style: Intelligent vs Smooth Mode */}
                   <div className="space-y-1.5 pt-2 border-t border-white/10">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-white/50 block">
                       Transition Style
                     </span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['intelligent', 'smooth', 'energetic'] as const).map((style) => (
+                    <div className="grid grid-cols-2 gap-2">
+                      {([
+                        { id: 'intelligent', label: 'Intelligent Mode', desc: 'Cue points, beat sync, bass-swap EQ & phrase cuts' },
+                        { id: 'smooth', label: 'Smooth Mode', desc: 'Clean equal-loudness S-curve crossfade' }
+                      ] as const).map((opt) => (
                         <button
-                          key={style}
+                          key={opt.id}
                           type="button"
-                          onClick={() => handleSelectAutomixStyle(style)}
-                          className={`py-2 px-2 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
-                            automixStyle === style
-                              ? 'bg-white text-black font-bold border-white shadow-md'
-                              : 'bg-white/5 text-white/65 border-white/10 hover:text-white hover:bg-white/10'
+                          onClick={() => handleSelectAutomixStyle(opt.id)}
+                          className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer ${
+                            automixStyle === opt.id
+                              ? 'bg-white text-black border-white shadow-md'
+                              : 'bg-white/5 text-white/75 border-white/10 hover:text-white hover:bg-white/10'
                           }`}
                         >
-                          {style}
+                          <div className="text-xs font-bold">{opt.label}</div>
+                          <div className={`text-[9.5px] mt-0.5 leading-snug ${automixStyle === opt.id ? 'text-black/70' : 'text-white/45'}`}>
+                            {opt.desc}
+                          </div>
                         </button>
                       ))}
                     </div>
@@ -1360,6 +1374,58 @@ export const SettingsHubModal: React.FC<Props> = ({
                       className="flex-1 accent-lumen-cyan h-1.5 bg-white/10 rounded-full cursor-pointer"
                     />
                     <span className="text-[10.5px] font-mono text-lumen-cyan w-7 text-right">{crossfade || 4}s</span>
+                  </div>
+
+                  {/* Development-Only Mix Inspector Diagnostics Toggle & Panel */}
+                  <div className="pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setShowMixInspector((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-[10.5px] font-mono text-white/55 hover:text-lumen-cyan transition-colors cursor-pointer py-1"
+                    >
+                      <span>DEV MIX INSPECTOR ({mixDiagHistory.length} RECORDED)</span>
+                      <span>{showMixInspector ? 'Hide ▲' : 'Inspect ▼'}</span>
+                    </button>
+
+                    {showMixInspector && (
+                      <div className="mt-2 p-3 rounded-xl bg-black/55 border border-white/10 space-y-2.5 max-h-72 overflow-y-auto text-[10px] font-mono">
+                        {mixDiagHistory.length === 0 ? (
+                          <div className="text-white/45 py-2 text-center">
+                            Press Mix Next during playback to capture real DSP &amp; timing telemetry.
+                          </div>
+                        ) : (
+                          mixDiagHistory.slice(0, 5).map((rec) => (
+                            <div key={rec.id} className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
+                              <div className="flex items-center justify-between text-white font-bold">
+                                <span className="truncate pr-2">{rec.outgoingTrackTitle} → {rec.incomingTrackTitle}</span>
+                                <span className="text-lumen-cyan shrink-0">{rec.strategy}</span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-white/65">
+                                <span>Mode: {rec.requestedStyle} ({rec.mode})</span>
+                                <span>Score: {rec.qualityScore ?? 'Unavailable'}</span>
+                                <span>BPM A/B: {rec.outgoingBpm ?? 'Unavail'} / {rec.incomingBpm ?? 'Unavail'}</span>
+                                <span>Keys A/B: {rec.outgoingKey ?? 'Unavail'} / {rec.incomingKey ?? 'Unavail'}</span>
+                                <span>Beat Conf: {rec.beatConfidence ?? 'Unavailable'}</span>
+                                <span>Phrase Conf: {rec.phraseConfidence ?? 'Unavailable'}</span>
+                                <span>Exit/Entry: {rec.chosenExitSec ?? 'Unavail'}s → {rec.chosenEntrySec ?? 'Unavail'}s</span>
+                                <span>3-Pt: {rec.blendStartSec}s / {rec.handoffSec}s / {rec.blendEndSec}s</span>
+                                <span>Tempo Adj: {rec.tempoAdjustmentPct !== null ? `${rec.tempoAdjustmentPct}%` : 'Unavailable'}</span>
+                                <span>Planned Wait: {rec.plannedWaitSec ?? 'Unavail'}s</span>
+                                <span>Dur: {rec.transitionDurationSec ?? 'Unavail'}s</span>
+                                <span>Timing Err: {rec.timingErrorMs !== null ? `${rec.timingErrorMs}ms` : 'Unavailable'}</span>
+                                <span>Peak Est: {rec.peakEstimateLinear ?? 'Unavailable'}</span>
+                                <span>Buffer: {rec.bufferStatus}</span>
+                                <span>Queue: {rec.queueHandoffStatus}</span>
+                                <span>Status: {rec.completionStatus}</span>
+                              </div>
+                              {rec.fallbackReason && (
+                                <div className="text-amber-300/90 pt-0.5">Fallback: {rec.fallbackReason}</div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 

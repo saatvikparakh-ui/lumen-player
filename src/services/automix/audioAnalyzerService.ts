@@ -3,6 +3,7 @@ import { resolveApiUrl } from '../apiConfig';
 import { LumenAudio, isNativeAndroid } from '../nativeAudioBridge';
 import {
   AUTOMIX_ANALYSIS_VERSION,
+  buildLiveWindowAnalysis,
   buildTrackAnalysisFromPcm,
   extractSpectralFeatures,
   estimateBpmAndBeatGrid,
@@ -10,16 +11,30 @@ import {
 } from './audioDspAnalyzerLogic';
 import type { TrackAnalysis } from './autoMixTypes';
 
-const CACHE_STORAGE_KEY = 'lumen_automix_analysis_cache_v1';
+const CACHE_STORAGE_KEY = 'lumen_automix_analysis_cache_v2';
 const MAX_CACHED_ENTRIES = 120;
 const MAX_CONCURRENT_ANALYSES = 2;
 
 class AudioAnalyzerServiceClass {
   private memoryCache = new Map<string, TrackAnalysis>();
+  private transientPcmCache = new Map<string, { pcm: Float32Array; sampleRate: number }>();
   private inFlight = new Map<string, Promise<TrackAnalysis>>();
   private activeCount = 0;
   private decodeCtx: AudioContext | null = null;
   private cacheLoaded = false;
+
+  getTransientPcm(trackId: string): { pcm: Float32Array; sampleRate: number } | null {
+    return this.transientPcmCache.get(trackId) ?? null;
+  }
+
+  private saveTransientPcm(trackId: string, pcm: Float32Array, sampleRate: number): void {
+    // Keep at most 4 short PCM buffers in volatile RAM only (never written to disk)
+    if (this.transientPcmCache.size >= 4) {
+      const oldest = this.transientPcmCache.keys().next().value;
+      if (oldest) this.transientPcmCache.delete(oldest);
+    }
+    this.transientPcmCache.set(trackId, { pcm, sampleRate });
+  }
 
   private ensureCacheLoaded(): void {
     if (this.cacheLoaded) return;
@@ -70,20 +85,33 @@ class AudioAnalyzerServiceClass {
   }
 
   /**
-   * Builds a lightweight live-telemetry analysis from an active Web Audio AnalyserNode or PCM time-domain buffer.
+   * Builds a live-position-anchored musical analysis from contiguous Web Audio ring PCM
+   * captured while the song is actively playing (0 extra network bytes).
    */
   analyzeLiveTimeDomainSnapshot(
     track: Track,
     timeDomainSamples: Float32Array,
     sampleRate: number,
-    durationSec: number
+    durationSec: number,
+    captureEndPosSec?: number
   ): TrackAnalysis {
+    const dur = durationSec || track.actualMediaDuration || track.duration || 180;
+    if (timeDomainSamples.length >= sampleRate * 4.2 && typeof captureEndPosSec === 'number') {
+      this.saveTransientPcm(track.id, timeDomainSamples, sampleRate);
+      return buildLiveWindowAnalysis({
+        trackId: track.id,
+        livePcm: timeDomainSamples,
+        sampleRate,
+        captureEndPosSec,
+        knownDurationSec: dur
+      });
+    }
     if (timeDomainSamples.length >= 4096) {
       return buildTrackAnalysisFromPcm({
         trackId: track.id,
         pcmMono: timeDomainSamples,
         sampleRate,
-        knownDurationSec: durationSec || track.actualMediaDuration || track.duration || 180,
+        knownDurationSec: dur,
         capability: 'live_realtime'
       });
     }
@@ -98,20 +126,32 @@ class AudioAnalyzerServiceClass {
       durationSec: dur,
       bpm: null,
       tempoConfidence: 0,
+      tempoStability: 0,
+      meter: 'unknown',
       beats: [],
       downbeats: [],
       phrases: [{ timeSec: Math.max(0, dur - 18), label: 'outro_start', confidence: 0.3 }],
+      sections: [],
+      vocalRegions: [],
       key: null,
       vocalRatioIntro: 0.35,
       vocalRatioOutro: 0.35,
       loudnessLufs: -14,
       peakLinear: 0.85,
+      loudnessProfile: [-14],
+      energyProfile: [0.5],
+      spectralCentroidAvg: 1200,
+      bassRatioAvg: 0.34,
+      midRatioAvg: 0.44,
+      highRatioAvg: 0.22,
       introEndSec: Math.min(10, dur * 0.08),
       outroStartSec: Math.max(0, dur - 18),
       silenceStartSec: 0,
       silenceEndSec: dur,
       energyIntro: 0.5,
       energyOutro: 0.45,
+      candidateExitPoints: [],
+      candidateEntryPoints: [],
       capability: 'metadata_only',
       analyzedAt: Date.now()
     };
@@ -171,10 +211,13 @@ class AudioAnalyzerServiceClass {
                 new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2400))
               ]);
               if (nativeRes && Array.isArray(nativeRes.samples) && nativeRes.samples.length >= 8192) {
+                const pcmArr = new Float32Array(nativeRes.samples);
+                const sRate = nativeRes.sampleRate || 11025;
+                this.saveTransientPcm(track.id, pcmArr, sRate);
                 analysis = buildTrackAnalysisFromPcm({
                   trackId: track.id,
-                  pcmMono: new Float32Array(nativeRes.samples),
-                  sampleRate: nativeRes.sampleRate || 11025,
+                  pcmMono: pcmArr,
+                  sampleRate: sRate,
                   knownDurationSec: knownDur,
                   capability: knownDur <= 16 ? 'full_pcm' : 'partial_stream'
                 });
@@ -245,6 +288,7 @@ class AudioAnalyzerServiceClass {
                   }
                 }
                 const isFullBuffer = decoded.duration >= knownDur * 0.85;
+                this.saveTransientPcm(track.id, mono, decoded.sampleRate);
                 let analysis = buildTrackAnalysisFromPcm({
                   trackId: track.id,
                   pcmMono: mono,

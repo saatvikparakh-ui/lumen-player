@@ -41,7 +41,7 @@ export const DEFAULT_AUDIO_SETTINGS: PersistedAudioSettings = {
 
 const VALID_QUALITIES = new Set<AudioQualityProfile>(['opus', 'lossless', 'balanced']);
 const VALID_PRESETS = new Set<EQPresetName>(['Flat', 'Bass Boost', 'Rock', 'Jazz', 'Electronic', 'Vocal']);
-const VALID_STYLES = new Set<TransitionStyle>(['intelligent', 'smooth', 'energetic']);
+const VALID_STYLES = new Set<TransitionStyle>(['intelligent', 'smooth']);
 
 export function sanitizeAudioSettings(raw: Partial<PersistedAudioSettings> | null | undefined): PersistedAudioSettings {
   const input = raw && typeof raw === 'object' ? raw : {};
@@ -66,9 +66,11 @@ export function sanitizeAudioSettings(raw: Partial<PersistedAudioSettings> | nul
       : DEFAULT_AUDIO_SETTINGS.eqPreset;
 
   const automixStyle: TransitionStyle =
-    typeof input.automixStyle === 'string' && VALID_STYLES.has(input.automixStyle as TransitionStyle)
-      ? (input.automixStyle as TransitionStyle)
-      : DEFAULT_AUDIO_SETTINGS.automixStyle;
+    input.automixStyle === ('energetic' as unknown)
+      ? 'intelligent'
+      : typeof input.automixStyle === 'string' && VALID_STYLES.has(input.automixStyle as TransitionStyle)
+        ? (input.automixStyle as TransitionStyle)
+        : DEFAULT_AUDIO_SETTINGS.automixStyle;
 
   return {
     crossfadeSeconds,
