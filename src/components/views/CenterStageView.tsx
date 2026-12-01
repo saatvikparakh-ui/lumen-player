@@ -23,6 +23,7 @@ import { LikedService } from '../../services/likedService';
 import { FirebaseAuthService } from '../../services/firebaseAuthService';
 import { CoverImage } from '../common/CoverImage';
 import { ArtistLinks } from '../common/ArtistLinks';
+import { MixNextButton } from '../common/MixNextButton';
 import { WatchSoundService } from '../../services/watchSoundService';
 import { MobilePlayerCard, type PlayerStageProps } from './MobilePlayerCard';
 
@@ -545,6 +546,13 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
                   <AlignLeft className="w-3.5 h-3.5 text-lumen-cyan" />
                   <span>Lyrics</span>
                 </button>
+
+                {currentTrack && (
+                  <>
+                    <div className="w-[1px] h-4 bg-white/10" />
+                    <MixNextButton dominantColor={dominantColor} compact showLabel />
+                  </>
+                )}
 
                 {onOpenAddToPlaylist && currentTrack && (
                   <>

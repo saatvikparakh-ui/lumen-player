@@ -78,12 +78,13 @@ public class LumenAutoMixCoordinator {
                 .build();
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(4000, 18000, 180, 150)
+                .setBufferDurationsMs(3500, 8000, 180, 150)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
-        // Never request competing AudioFocus while secondary deck fades in
+        // Never request competing AudioFocus while secondary deck fades in, and share 160MB disk cache
         ExoPlayer secondary = new ExoPlayer.Builder(context)
+                .setMediaSourceFactory(LumenMediaCacheHolder.createMediaSourceFactory(context))
                 .setLoadControl(loadControl)
                 .setAudioAttributes(attrs, false)
                 .setWakeMode(C.WAKE_MODE_NETWORK)

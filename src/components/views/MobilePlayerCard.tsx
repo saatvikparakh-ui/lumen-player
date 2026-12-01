@@ -27,6 +27,8 @@ import {
 import { LikedService } from '../../services/likedService';
 import { CoverImage } from '../common/CoverImage';
 import { ArtistLinks } from '../common/ArtistLinks';
+import { MixNextButton } from '../common/MixNextButton';
+import { MixNextStatusHud } from '../common/MixNextStatusHud';
 import { WatchSoundService } from '../../services/watchSoundService';
 
 export interface PlayerStageProps {
@@ -369,6 +371,9 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
               <div className="text-xs text-zinc-400 truncate mt-0.5">
                 <ArtistLinks artist={currentTrack.artist} onSelectArtist={onSelectArtist} />
               </div>
+              <div className="mt-2.5 flex items-center justify-center">
+                <MixNextButton dominantColor={activeColor} compact showLabel hideInlineTooltip />
+              </div>
             </div>
           </div>
         ) : (
@@ -449,6 +454,9 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
         )}
 
         <div className="w-full mt-auto pt-4 space-y-4 relative z-10 flex-shrink-0">
+          <div className="mb-1">
+            <MixNextStatusHud dominantColor={activeColor} compact />
+          </div>
           <div className="flex items-center gap-2.5 px-1">
             <span
               className="text-[11px] font-mono tabular-nums min-w-[34px] text-left"

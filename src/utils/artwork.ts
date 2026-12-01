@@ -451,8 +451,8 @@ export async function fetchItunesCover(title: string, artist: string, album?: st
     queue.push(async () => {
       try {
         const queryTerm = primaryArtist ? `${primaryArtist} ${cleanTitle}` : cleanTitle;
-        // 1. Search global iTunes US catalog with limit=25 to find authentic studio releases
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(queryTerm)}&country=US&media=music&entity=song&limit=25`;
+        // 1. Search global iTunes US catalog with compact limit=10 to minimize JSON data usage while preserving studio art
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(queryTerm)}&country=US&media=music&entity=song&limit=10`;
         const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
         if (res.ok) {
           const data = await res.json();

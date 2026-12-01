@@ -593,6 +593,10 @@ public class LumenAudioPlugin extends Plugin {
         notifyListeners("onAutoMixEvent", data);
     }
 
+    public void notifyAutoMixRequested() {
+        notifyListeners("onAutoMixRequested", new JSObject());
+    }
+
     public void notifyAudioSpectrum(int bass, int mid, int treble, int left, int right) {
         JSObject data = new JSObject();
         data.put("bass", bass);

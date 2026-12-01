@@ -167,8 +167,8 @@ class AudioAnalyzerServiceClass {
             let analysis = existing && existing.capability !== 'metadata_only' ? existing : null;
             if (!analysis) {
               const nativeRes = await Promise.race([
-                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 22, startOffsetSec: 0 }),
-                new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2800))
+                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 12, startOffsetSec: 0 }),
+                new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2400))
               ]);
               if (nativeRes && Array.isArray(nativeRes.samples) && nativeRes.samples.length >= 8192) {
                 analysis = buildTrackAnalysisFromPcm({
@@ -176,16 +176,16 @@ class AudioAnalyzerServiceClass {
                   pcmMono: new Float32Array(nativeRes.samples),
                   sampleRate: nativeRes.sampleRate || 11025,
                   knownDurationSec: knownDur,
-                  capability: knownDur <= 24 ? 'full_pcm' : 'partial_stream'
+                  capability: knownDur <= 16 ? 'full_pcm' : 'partial_stream'
                 });
               }
             }
 
             if (analysis && options.includeOutroTail && knownDur > 42 && typeof analysis.tailAnchorBeatSec !== 'number') {
-              const tailOffsetSec = Math.max(22, Math.floor(knownDur - 24));
+              const tailOffsetSec = Math.max(16, Math.floor(knownDur - 18));
               const tailRes = await Promise.race([
-                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 22, startOffsetSec: tailOffsetSec }),
-                new Promise<null>((res) => setTimeout(() => res(null), 2200))
+                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 12, startOffsetSec: tailOffsetSec }),
+                new Promise<null>((res) => setTimeout(() => res(null), 2000))
               ]);
               if (tailRes && Array.isArray(tailRes.samples) && tailRes.samples.length >= 8192) {
                 analysis = mergeOutroAnalysis({
@@ -207,10 +207,10 @@ class AudioAnalyzerServiceClass {
           return existing || this.createNeutralMetadataFallback(track, knownDur);
         }
 
-        // Desktop / Web: bounded Range fetch (~720 KB intro window) decoded through Web Audio API
+        // Desktop / Web: bounded Range fetch (~320 KB intro window) decoded through Web Audio API
         if (typeof window !== 'undefined' && typeof AudioContext !== 'undefined') {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 2600);
+          const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 2400);
           try {
             const isLocalOrBlob =
               fullUrl.startsWith('blob:') ||
@@ -220,7 +220,7 @@ class AudioAnalyzerServiceClass {
 
             const res = await fetch(fullUrl, {
               method: 'GET',
-              headers: isLocalOrBlob ? undefined : { Range: 'bytes=0-737279' },
+              headers: isLocalOrBlob ? undefined : { Range: 'bytes=0-327679' },
               mode: 'cors',
               signal: controller.signal
             });
@@ -234,7 +234,7 @@ class AudioAnalyzerServiceClass {
                   this.decodeCtx = new Ctx();
                 }
                 const decoded = await this.decodeCtx.decodeAudioData(buf);
-                const maxSamples = Math.min(decoded.length, Math.round(decoded.sampleRate * 28));
+                const maxSamples = Math.min(decoded.length, Math.round(decoded.sampleRate * 18));
                 const mono = new Float32Array(maxSamples);
                 const channels = Math.min(2, decoded.numberOfChannels);
                 for (let ch = 0; ch < channels; ch++) {

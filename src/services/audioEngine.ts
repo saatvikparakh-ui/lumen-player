@@ -276,7 +276,7 @@ export class AudioEngine {
     if (!isMobile) {
       deckEl.crossOrigin = 'anonymous';
     }
-    deckEl.preload = 'auto';
+    deckEl.preload = 'metadata';
     deckEl.playbackRate = 1.0;
     deckEl.defaultPlaybackRate = 1.0;
     (deckEl as any).preservesPitch = true;
@@ -1465,34 +1465,27 @@ export class AudioEngine {
       return;
     }
     const timeLeft = this.audio.duration - this.audio.currentTime;
-    if (timeLeft > 12) return;
+    if (timeLeft > 8) return;
 
     const nextTrack = this.peekNextTrack();
     if (nextTrack && nextTrack.id !== this.prebufferedTrackId) {
       this.prebufferedTrackId = nextTrack.id;
 
-      // Always pre-resolve stream URL so background track transitions have zero network latency
+      // Resolve only lightweight stream URL metadata (~2 KB JSON) instead of double-downloading audio bytes in a hidden element.
+      // When Gapless is active without AutoMix, prewarm the idle deck itself (reused cleanly for playback).
       if (!nextTrack.streamUrl || nextTrack.streamUrl.startsWith('/api/search')) {
         PlaybackResolver.resolvePlayback(nextTrack).then(res => {
           if (res?.streamUrl) {
             nextTrack.streamUrl = res.streamUrl;
             nextTrack.playbackType = res.playbackType;
             nextTrack.actualMediaDuration = res.duration;
-            if (this.isGapless && !isNativeAndroid()) {
-              if (!this.prebufferAudio) {
-                this.prebufferAudio = new Audio();
-                this.prebufferAudio.preload = 'auto';
-              }
-              this.prebufferAudio.src = resolveApiUrl(res.streamUrl);
+            if (this.isGapless && !this.isAutomix && !isNativeAndroid()) {
+              this.prewarmDesktopNextDeck(res.streamUrl, 0, 1.0, true);
             }
           }
         }).catch(() => {});
-      } else if (this.isGapless && !isNativeAndroid()) {
-        if (!this.prebufferAudio) {
-          this.prebufferAudio = new Audio();
-          this.prebufferAudio.preload = 'auto';
-        }
-        this.prebufferAudio.src = resolveApiUrl(nextTrack.streamUrl);
+      } else if (this.isGapless && !this.isAutomix && !isNativeAndroid()) {
+        this.prewarmDesktopNextDeck(nextTrack.streamUrl, 0, 1.0, true);
       }
     }
   }
@@ -2826,6 +2819,37 @@ export class AudioEngine {
       if (this.ctx.state === 'suspended') {
         await this.ctx.resume().catch(() => {});
       }
+      incomingGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      incomingGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      incomingAudio.volume = this.userVolume;
+    } else {
+      incomingAudio.volume = 0;
+    }
+
+    if (startOffset > 0.04) {
+      await new Promise((res) => setTimeout(res, Math.round(startOffset * 1000)));
+    }
+    if (cancelled || gen !== this.playGenerationId) {
+      onCancelOrError('Transition cancelled');
+      return;
+    }
+
+    try {
+      await incomingAudio.play();
+    } catch (err: any) {
+      this.cancelDesktopAutoMixTransition();
+      onCancelOrError(err?.message || 'Incoming deck playback failed');
+      return;
+    }
+
+    if (cancelled || gen !== this.playGenerationId) {
+      try { incomingAudio.pause(); } catch (_) {}
+      onCancelOrError('Transition cancelled');
+      return;
+    }
+
+    // Start gain and EQ automation once the incoming transport is playing.
+    if (this.ctx && outgoingGain && incomingGain) {
       const steps = 96;
       const outCurve = new Float32Array(steps);
       const inCurve = new Float32Array(steps);
@@ -2843,7 +2867,7 @@ export class AudioEngine {
         }
       }
 
-      const startAudioTime = this.ctx.currentTime + startOffset;
+      const startAudioTime = this.ctx.currentTime;
       outgoingGain.gain.cancelScheduledValues(this.ctx.currentTime);
       outgoingGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
       outgoingGain.gain.setValueCurveAtTime(outCurve, startAudioTime, fadeSec);
@@ -2879,30 +2903,6 @@ export class AudioEngine {
         }
       }
       incomingAudio.volume = this.userVolume;
-    } else {
-      incomingAudio.volume = 0.01;
-    }
-
-    if (startOffset > 0.04) {
-      await new Promise((res) => setTimeout(res, Math.round(startOffset * 1000)));
-    }
-    if (cancelled || gen !== this.playGenerationId) {
-      onCancelOrError('Transition cancelled');
-      return;
-    }
-
-    try {
-      await incomingAudio.play();
-    } catch (err: any) {
-      this.cancelDesktopAutoMixTransition();
-      onCancelOrError(err?.message || 'Incoming deck playback failed');
-      return;
-    }
-
-    if (cancelled || gen !== this.playGenerationId) {
-      try { incomingAudio.pause(); } catch (_) {}
-      onCancelOrError('Transition cancelled');
-      return;
     }
 
     const startMs = Date.now();

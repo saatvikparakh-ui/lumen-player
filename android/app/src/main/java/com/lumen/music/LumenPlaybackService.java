@@ -276,15 +276,15 @@ public class LumenPlaybackService extends MediaSessionService {
                 .build();
         autoMixCoordinator = new LumenAutoMixCoordinator(this);
 
-        // Data-efficient fast-start LoadControl: 30s look-ahead + 30s back-buffer saves ~70% skip bandwidth
+        // Data-efficient fast-start LoadControl paired with 160MB SimpleCache disk reuse
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                        10000,  // minBufferMs
-                        30000,  // maxBufferMs (30s ahead in RAM — crisp instant play without wasting skip data)
-                        200,    // bufferForPlaybackMs (instant start)
-                        150     // bufferForPlaybackAfterRebufferMs (instant resume on far seek)
+                        6000,   // minBufferMs
+                        15000,  // maxBufferMs (15s lookahead saves skip bandwidth; SimpleCache handles repeats)
+                        200,    // bufferForPlaybackMs
+                        150     // bufferForPlaybackAfterRebufferMs
                 )
-                .setBackBuffer(30000, true) // 30s back-buffer in RAM for instant 0ms rewind seeks
+                .setBackBuffer(15000, true)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
@@ -384,6 +384,7 @@ public class LumenPlaybackService extends MediaSessionService {
         };
 
         player = new ExoPlayer.Builder(this, renderersFactory)
+                .setMediaSourceFactory(LumenMediaCacheHolder.createMediaSourceFactory(this))
                 .setLoadControl(loadControl)
                 .setAudioAttributes(musicAudioAttributes, true)
                 .setHandleAudioBecomingNoisy(true)
@@ -718,6 +719,9 @@ public class LumenPlaybackService extends MediaSessionService {
                 int nextMode = (player.getRepeatMode() + 1) % 3;
                 player.setRepeatMode(nextMode);
                 updateWidgetsImmediate();
+            } else if (NowPlayingWidgetProvider.ACTION_MIX_NEXT.equals(action)
+                    || CompactWidgetProvider.ACTION_MIX_NEXT.equals(action)) {
+                triggerWidgetMixNext();
             }
         }
         return super.onStartCommand(intent, flags, startId);
@@ -991,6 +995,52 @@ public class LumenPlaybackService extends MediaSessionService {
         } else if (LumenAudioPlugin.getInstance() != null) {
             LumenAudioPlugin.getInstance().notifyNextTrack();
         }
+    }
+
+    /**
+     * Triggered when user taps the Mix pill on Home-Screen Widgets.
+     * Asks JS DSP engine to run full AutoMix if alive; falls back seamlessly to native dual-ExoPlayer
+     * equal-power + Equalizer bass-swap mixing when WebView is suspended or screen is off.
+     */
+    public void triggerWidgetMixNext() {
+        if (autoMixCoordinator != null && autoMixCoordinator.isTransitionActive()) {
+            cancelAutoMixIfActive();
+            return;
+        }
+        if (LumenAudioPlugin.getInstance() != null) {
+            LumenAudioPlugin.getInstance().notifyAutoMixRequested();
+        }
+        progressHandler.postDelayed(() -> {
+            if (autoMixCoordinator != null && !autoMixCoordinator.isTransitionActive() && player != null) {
+                int nextIdx = player.getNextMediaItemIndex();
+                if (nextIdx != C.INDEX_UNSET && nextIdx >= 0 && nextIdx < player.getMediaItemCount()) {
+                    MediaItem nextItem = player.getMediaItemAt(nextIdx);
+                    androidx.media3.common.MediaMetadata meta = nextItem.mediaMetadata;
+                    String title = meta.title != null ? meta.title.toString() : "Next Track";
+                    String artist = meta.artist != null ? meta.artist.toString() : "";
+                    String album = meta.albumTitle != null ? meta.albumTitle.toString() : "Lumen Hi-Fi";
+                    String art = meta.artworkUri != null ? meta.artworkUri.toString() : "";
+                    String uri = nextItem.localConfiguration != null ? nextItem.localConfiguration.uri.toString() : "";
+                    if (!uri.isEmpty()) {
+                        executeAutoMixTransition(
+                                nextItem.mediaId,
+                                uri,
+                                title,
+                                artist,
+                                album,
+                                art,
+                                0L,
+                                4200L,
+                                1.0f,
+                                true,
+                                1.0f,
+                                true,
+                                "equal_power"
+                        );
+                    }
+                }
+            }
+        }, 420L);
     }
 
     public void setRepeatMode(int mode) {

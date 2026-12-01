@@ -104,6 +104,10 @@ export interface LumenAudioPluginInterface {
       message?: string;
     }) => void
   ): Promise<any>;
+  addListener(
+    eventName: 'onAutoMixRequested',
+    listenerFunc: () => void
+  ): Promise<any>;
 }
 
 export const LumenAudio = registerPlugin<LumenAudioPluginInterface>('LumenAudio');

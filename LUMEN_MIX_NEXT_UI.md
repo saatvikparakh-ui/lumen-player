@@ -11,12 +11,14 @@
 
 ---
 
-## 2. Placements Beside the Rate Button
+## 2. Placements Across Mini-Players, Main Players & Widgets
 
 1. **Mobile Mini-Player** ([`MobileMiniPlayer.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/layout/MobileMiniPlayer.tsx)): `[Rate] [Mix Next] [Play/Pause] [Next]` with floating `MixNextStatusHud` anchored above.
-2. **Desktop Bottom Transport Dock** ([`BottomTransportDock.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/layout/BottomTransportDock.tsx)): Outer flex wrapper lifts `MixNextStatusHud` cleanly above `.liquid-glass-slab` so the popup is never clipped.
-3. **Desktop Legacy PlayerBar** ([`PlayerBar.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/layout/PlayerBar.tsx)): Mounted directly beside `<SongRatingWidget />`.
-4. **Desktop Right-Pane Mini-Player Card** ([`PlaylistView.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/views/PlaylistView.tsx#L4255-L4260)): Compact `[Rate] [Mix Next]` utility pill pair under album info.
+2. **Desktop Bottom Transport Dock** ([`BottomTransportDock.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/layout/BottomTransportDock.tsx)): Outer flex wrapper lifts `MixNextStatusHud` cleanly above `.liquid-glass-slab`, and [`SongRatingWidget.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/views/SongRatingWidget.tsx) (`portalPopup`) portals the **Rate** popover cleanly above the dock with zero clipping.
+3. **Desktop Main Player & Home Widget** ([`CenterStageView.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/views/CenterStageView.tsx), [`FloatingHomePlayer.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/views/FloatingHomePlayer.tsx)): Mounted inside the main player's Liquid Glass action bar beside Lyrics and inside the floating Home widget beside Rate.
+4. **Mobile Main Player** ([`MobilePlayerCard.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/views/MobilePlayerCard.tsx)): Mounted below track metadata alongside a contextual floating `MixNextStatusHud`.
+5. **Android Home-Screen Widgets** (`widget_now_playing.xml`, `widget_compact.xml`): Interactive `Mix` pill (`ic_widget_automix`) triggers `ACTION_MIX_NEXT` cleanly across foreground or locked states.
+6. **Desktop Legacy PlayerBar & Right-Pane Mini-Player** ([`PlayerBar.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/layout/PlayerBar.tsx), [`PlaylistView.tsx`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/src/components/views/PlaylistView.tsx#L4255-L4260)): Paired directly beside `<SongRatingWidget />`.
 
 ---
 

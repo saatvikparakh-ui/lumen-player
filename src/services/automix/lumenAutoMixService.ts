@@ -59,14 +59,6 @@ class LumenAutoMixController {
       this.autoTriggeredForTrackId = null;
       this.lastKnownTrackId = track?.id ?? null;
       this.lastKnownPositionSec = 0;
-
-      if (track && !AudioEngine.getDataSaver() && AudioEngine.getAutomix()) {
-        setTimeout(() => {
-          if (AudioEngine.getCurrentTrack()?.id === track.id) {
-            void AudioAnalyzerService.analyzeTrack(track).catch(() => {});
-          }
-        }, 1200);
-      }
     });
 
     AudioEngine.onPlayStateChange((playing) => {
@@ -104,14 +96,9 @@ class LumenAutoMixController {
       if (this.isBusyState(this.snap.state)) return;
 
       const remaining = durSec - posSec;
-      // 18s before end: pre-warm incoming analysis + tail phase + idle deck buffer quietly
-      if (remaining <= 18 && remaining > 9 && this.autoPrepareTrackId !== track.id && !AudioEngine.getDataSaver()) {
+      // 13s before end: pre-warm ONLY incoming analysis lazily (avoids extra outgoing re-download)
+      if (remaining <= 13 && remaining > 7 && this.autoPrepareTrackId !== track.id && !AudioEngine.getDataSaver()) {
         this.autoPrepareTrackId = track.id;
-        void AudioAnalyzerService.analyzeTrack(track, {
-          resolvedStreamUrl: track.streamUrl,
-          durationSec: durSec,
-          includeOutroTail: true
-        }).catch(() => {});
         const upcoming = AudioEngine.peekNextTrack();
         if (upcoming) {
           void AudioEngine.resolveTrackStreamForAutoMix(upcoming).then((resolved) => {
@@ -154,6 +141,10 @@ class LumenAutoMixController {
           this.pendingNativeIncomingTrack = null;
           this.setTransientState('ERROR', ev.message || 'Transition failed');
         }
+      }).catch(() => {});
+
+      LumenAudio.addListener('onAutoMixRequested', () => {
+        void this.mixNext();
       }).catch(() => {});
     }
   }
@@ -390,23 +381,28 @@ class LumenAutoMixController {
       const caps = await this.getCapabilities();
       const { positionSec, durationSec } = AudioEngine.getActivePositionAndDuration();
 
-      // 2. Analyze outgoing (including tail phase/outro density) and incoming intro concurrently
+      // Analyze both decks concurrently. A short live snapshot cannot establish tempo.
+      const isOutgoingLocal =
+        outgoing.streamUrl?.startsWith('blob:') ||
+        outgoing.streamUrl?.startsWith('file://') ||
+        outgoing.playbackType === 'local';
+
       const [outAnalysisRaw, inAnalysis] = await Promise.all([
         (async (): Promise<TrackAnalysis> => {
           const cached = AudioAnalyzerService.getCachedAnalysis(outgoing.id);
-          if (cached && cached.capability !== 'metadata_only' && typeof cached.tailAnchorBeatSec === 'number') {
+          if (cached && cached.capability !== 'metadata_only') {
             return cached;
           }
           const decoded = await AudioAnalyzerService.analyzeTrack(outgoing, {
             resolvedStreamUrl: outgoing.streamUrl,
             durationSec,
-            timeoutMs: mode === 'manual' ? 1400 : 2500,
-            includeOutroTail: true
+            timeoutMs: mode === 'manual' ? 1400 : 2400,
+            includeOutroTail: isOutgoingLocal
           });
           if (decoded.capability !== 'metadata_only') return decoded;
-          const live = await AudioEngine.sampleLiveTimeDomainBuffer(8192);
-          if (live) {
-            return AudioAnalyzerService.analyzeLiveTimeDomainSnapshot(outgoing, live.samples, live.sampleRate, durationSec);
+          const liveFallback = await AudioEngine.sampleLiveTimeDomainBuffer(8192);
+          if (liveFallback) {
+            return AudioAnalyzerService.analyzeLiveTimeDomainSnapshot(outgoing, liveFallback.samples, liveFallback.sampleRate, durationSec);
           }
           return decoded;
         })(),

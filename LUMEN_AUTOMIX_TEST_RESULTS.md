@@ -1,12 +1,12 @@
-# Lumen AutoMix — Verification & Test Results (`v1.2.1`)
+# Lumen AutoMix — Verification & Test Results (`v1.2.2`)
 
-All checks below were executed directly in `c:\Users\kenis\OneDrive\Desktop\saatvik\project 1\lumen` after final TypeScript, UI, and Java edits for `v1.2.1` (`versionCode 18`).
+All checks below were executed directly in `c:\Users\kenis\OneDrive\Desktop\saatvik\project 1\lumen` after final TypeScript, UI, data-optimization, and Java widget/cache edits for `v1.2.2` (`versionCode 19`).
 
 ---
 
 ## 1. Automated Unit & DSP Test Suite (`node --experimental-strip-types --test tests\*.test.ts`)
 
-- **Result:** `28` tests run, **`28` passed**, **`0` failed**, **`0` skipped** (`duration_ms: 3460.68ms`).
+- **Result:** `28` tests run, **`28` passed**, **`0` failed**, **`0` skipped** (`duration_ms: 4451.18ms`).
 - **AutoMix Suite ([`tests/autoMixDspAndPlanner.test.ts`](file:///c:/Users/kenis/OneDrive/Desktop/saatvik/project%201/lumen/tests/autoMixDspAndPlanner.test.ts) — 11/11 passed):**
   1. `DSP Analyzer accurately detects 120 BPM beat grid and downbeats from synthetic PCM` (`282.39ms`)
   2. `DSP Key Estimator recognizes A minor chord chromagram as A minor (8A)` (`39.75ms`)
@@ -28,10 +28,10 @@ All checks below were executed directly in `c:\Users\kenis\OneDrive\Desktop\saat
 | Check / Build Step | Command | Outcome | Artifact Output |
 |---|---|---|---|
 | TypeScript Typecheck | `node node_modules\typescript\bin\tsc --noEmit` | Exit `0` | 0 errors |
-| Production Web Bundle | `node node_modules\vite\bin\vite.js build` | Exit `0` (`32.12s`, 1846 modules) | `dist/index.html` (`3,706` bytes), `dist/assets/index-DwEQKQ9Y.js` (`2,648.12 kB`) |
-| Capacitor Sync | `node node_modules\@capacitor\cli\bin\capacitor sync android` | Exit `0` (`0.758s`) | Synced Android assets & plugins |
-| Android Debug APK | `.\gradlew.bat assembleDebug` | Exit `0` (`2m 29s`, `BUILD SUCCESSFUL`) | `android\app\build\outputs\apk\debug\app-debug.apk` (`14,532,619` bytes) |
-| Windows Desktop Installer | `node node_modules\electron-builder\cli.js --win --publish never` | Exit `0` | `dist-electron\Lumen-Setup.exe` (`91,723,918` bytes) |
+| Production Web Bundle | `node node_modules\vite\bin\vite.js build` | Exit `0` (`1m 9s`, 1847 modules) | `dist/index.html` (`3,706` bytes), `dist/assets/index-MPPfI0xN.js` (`2,649.75 kB`) |
+| Capacitor Sync | `node node_modules\@capacitor\cli\bin\capacitor sync android` | Exit `0` (`7.212s`) | Synced Android assets & plugins |
+| Android Debug APK | `.\gradlew.bat assembleDebug` | Exit `0` (`5m 20s`, `BUILD SUCCESSFUL`) | `android\app\build\outputs\apk\debug\app-debug.apk` (`14,535,895` bytes) |
+| Windows Desktop Installer | `node node_modules\electron-builder\cli.js --win --publish never` | Exit `0` | `dist-electron\Lumen-Setup.exe` (`91,724,174` bytes) |
 
 ---
 

@@ -12,6 +12,7 @@ public class CompactWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_PLAY_PAUSE = "com.lumen.music.ACTION_PLAY_PAUSE";
     public static final String ACTION_PREV = "com.lumen.music.ACTION_PREV";
     public static final String ACTION_NEXT = "com.lumen.music.ACTION_NEXT";
+    public static final String ACTION_MIX_NEXT = "com.lumen.music.ACTION_MIX_NEXT";
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -68,6 +69,7 @@ public class CompactWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_compact_play_pause, getBroadcastPendingIntent(context, ACTION_PLAY_PAUSE, 101));
         views.setOnClickPendingIntent(R.id.widget_compact_prev, getBroadcastPendingIntent(context, ACTION_PREV, 102));
         views.setOnClickPendingIntent(R.id.widget_compact_next, getBroadcastPendingIntent(context, ACTION_NEXT, 103));
+        views.setOnClickPendingIntent(R.id.widget_compact_mix, getBroadcastPendingIntent(context, ACTION_MIX_NEXT, 104));
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
     }
@@ -84,7 +86,8 @@ public class CompactWidgetProvider extends AppWidgetProvider {
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         String action = intent.getAction();
-        if (ACTION_PLAY_PAUSE.equals(action) || ACTION_PREV.equals(action) || ACTION_NEXT.equals(action)) {
+        if (ACTION_PLAY_PAUSE.equals(action) || ACTION_PREV.equals(action) || ACTION_NEXT.equals(action)
+                || ACTION_MIX_NEXT.equals(action)) {
             Intent serviceIntent = new Intent(context, LumenPlaybackService.class);
             serviceIntent.setAction(action);
             try {

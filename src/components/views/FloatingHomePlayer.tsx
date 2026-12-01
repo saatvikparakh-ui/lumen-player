@@ -15,6 +15,7 @@ import {
 import { Track } from '../../types/music';
 import { AudioEngine } from '../../services/audioEngine';
 import { SongRatingWidget } from './SongRatingWidget';
+import { MixNextButton } from '../common/MixNextButton';
 
 interface Props {
   currentTrack: Track | null;
@@ -255,7 +256,8 @@ export const FloatingHomePlayer: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact />
+            <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact portalPopup />
+            <MixNextButton dominantColor={dominantColor} compact hideInlineTooltip />
             <button
               onClick={() => AudioEngine.prev()}
               className="p-1 text-white/60 hover:text-white transition-colors"
@@ -351,8 +353,9 @@ export const FloatingHomePlayer: React.FC<Props> = ({
             </span>
           </div>
 
-          <div className="mt-2">
-            <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact />
+          <div className="mt-2 flex items-center justify-center gap-2">
+            <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact portalPopup />
+            <MixNextButton dominantColor={dominantColor} compact showLabel />
           </div>
 
           {/* Controls Bar */}

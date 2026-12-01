@@ -16,6 +16,7 @@ public class NowPlayingWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_NEXT = "com.lumen.music.ACTION_NEXT";
     public static final String ACTION_SHUFFLE = "com.lumen.music.ACTION_SHUFFLE";
     public static final String ACTION_REPEAT = "com.lumen.music.ACTION_REPEAT";
+    public static final String ACTION_MIX_NEXT = "com.lumen.music.ACTION_MIX_NEXT";
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -80,6 +81,7 @@ public class NowPlayingWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_np_next, getBroadcastPendingIntent(context, ACTION_NEXT, 203));
         views.setOnClickPendingIntent(R.id.widget_np_shuffle, getBroadcastPendingIntent(context, ACTION_SHUFFLE, 204));
         views.setOnClickPendingIntent(R.id.widget_np_repeat, getBroadcastPendingIntent(context, ACTION_REPEAT, 205));
+        views.setOnClickPendingIntent(R.id.widget_np_mix, getBroadcastPendingIntent(context, ACTION_MIX_NEXT, 206));
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
     }
@@ -104,7 +106,7 @@ public class NowPlayingWidgetProvider extends AppWidgetProvider {
         super.onReceive(context, intent);
         String action = intent.getAction();
         if (ACTION_PLAY_PAUSE.equals(action) || ACTION_PREV.equals(action) || ACTION_NEXT.equals(action)
-                || ACTION_SHUFFLE.equals(action) || ACTION_REPEAT.equals(action)) {
+                || ACTION_SHUFFLE.equals(action) || ACTION_REPEAT.equals(action) || ACTION_MIX_NEXT.equals(action)) {
             Intent serviceIntent = new Intent(context, LumenPlaybackService.class);
             serviceIntent.setAction(action);
             try {

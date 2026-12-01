@@ -185,7 +185,7 @@ export const BottomTransportDock: React.FC<Props> = ({
           >
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-current' : ''}`} />
           </button>
-          <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact />
+          <SongRatingWidget track={currentTrack} dominantColor={dominantColor} compact portalPopup />
           <MixNextButton dominantColor={dominantColor} compact showLabel hideInlineTooltip />
         </div>
       )}

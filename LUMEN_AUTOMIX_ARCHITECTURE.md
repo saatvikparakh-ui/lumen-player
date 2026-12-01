@@ -1,6 +1,6 @@
 # Lumen AutoMix — Architecture Overview
 
-**Version:** Lumen v1.2.1 (Android `versionCode` 18)  
+**Version:** Lumen v1.2.2 (Android `versionCode` 19)  
 **Mode:** Dual-Deck Beat-Aware Intelligent AutoMix (Manual **Mix Next** + Optional **Automatic AutoMix**)
 
 ---
