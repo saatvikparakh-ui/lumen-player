@@ -89,7 +89,7 @@ public class LumenAutoMixCoordinator {
                 .setAudioAttributes(attrs, false)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build();
-        secondary.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+        secondary.setSeekParameters(SeekParameters.EXACT);
         secondary.setVolume(0f);
         return secondary;
     }
@@ -109,7 +109,7 @@ public class LumenAutoMixCoordinator {
             preparedMediaItem = item;
             incomingPlayer = buildSecondaryPlayer();
 
-            float clampedRatio = Math.max(0.95f, Math.min(1.05f, tempoRatio));
+            float clampedRatio = Math.max(0.90f, Math.min(1.10f, tempoRatio));
             incomingPlayer.setPlaybackParameters(
                     new PlaybackParameters(clampedRatio, preservePitch ? 1.0f : clampedRatio)
             );
@@ -156,7 +156,7 @@ public class LumenAutoMixCoordinator {
                 return;
             }
 
-            final float safeTempo = Math.max(0.95f, Math.min(1.05f, tempoRatio));
+            final float safeTempo = Math.max(0.90f, Math.min(1.10f, tempoRatio));
             deckIn.setPlaybackParameters(new PlaybackParameters(safeTempo, preservePitch ? 1.0f : safeTempo));
             deckIn.setVolume(0f);
             deckIn.setPlayWhenReady(false);

@@ -11,6 +11,7 @@ export type MixState =
 export type MixStrategy =
   | 'beat-blend'
   | 'bass-swap'
+  | 'loop-echo-out'
   | 'phrase-cut'
   | 'energy-blend'
   | 'filter-blend'
@@ -95,8 +96,10 @@ export interface TrackAnalysis {
   silenceEndSec: number;
   energyIntro: number;     // 0..1
   energyOutro: number;     // 0..1
-  openingDropSec?: number; // First strong rhythmic downbeat/entry inside opening 14s
+  openingDropSec?: number; // First strong rhythmic downbeat/entry inside opening 24s
   tailAnchorBeatSec?: number; // Actual beat timestamp measured from tail window
+  outroLoopStartSec?: number; // Clean low-vocal beat loop start near outro (for short tails)
+  outroLoopDurationSec?: number; // Exact 2-bar or 4-bar loop length in seconds
   candidateExitPoints: CuePointCandidate[];
   candidateEntryPoints: CuePointCandidate[];
   capability: AnalysisCapability;
@@ -127,7 +130,12 @@ export interface AutoMixPlan {
   incomingEntrySec: number;     // Chosen entry cue timestamp inside Song B
   durationSec: number;          // Overlap duration T (outgoingEndSec - triggerAtOutgoingSec)
   handoffProgressRatio: number; // Normalized 0.25..0.75 progress where bass/dominance swaps
-  tempoRatio: number;           // Playback rate multiplier applied to Song B (e.g. 0.97..1.03)
+  tempoRatio: number;           // Playback rate multiplier applied to Song B at blend start (e.g. 0.90..1.10)
+  outgoingTempoTargetRatio?: number; // Optional dual-deck ramp target for Song A (e.g. 1.04 toward midpoint BPM)
+  incomingTempoStartRatio?: number;  // Optional dual-deck starting tempo for Song B (ramped smoothly back to 1.0)
+  outroLoopStartSec?: number;   // Optional exact loop anchor in Song A if outro tail is shorter than transition
+  outroLoopDurationSec?: number; // Exact 2-bar or 4-bar loop length for seamless DJ extension
+  midScoopDb?: number;          // Optional mid-band vocal carve (-3..-8 dB) on fading deck
   preservePitch: boolean;
   gainCompensationDb: number;   // Loudness trim/boost applied to incoming deck
   outgoingBassCutDb: number;    // Low-shelf attenuation on outgoing during blend
@@ -195,6 +203,7 @@ export interface AutoMixCapabilities {
   pitchPreservingTempo: boolean;
   pcmAnalysisSupported: boolean;
   supportsAutomaticMode: boolean;
+  djWorkletSupported?: boolean; // Sample-accurate AudioWorklet with dual-deck pitch-preserving time-stretch
 }
 
 export interface AutoMixSnapshot {

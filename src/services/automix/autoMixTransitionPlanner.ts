@@ -92,6 +92,8 @@ export function evaluateTempoCompatibility(
   maxPct = 3.0
 ): {
   ratioBtoA: number;
+  outgoingTempoTargetRatio: number;
+  incomingTempoStartRatio: number;
   pctDiff: number;
   rhythmScore: number;
   tempoPenalty: number;
@@ -100,6 +102,8 @@ export function evaluateTempoCompatibility(
   if (!bpmA || !bpmB || confA < 0.3 || confB < 0.3) {
     return {
       ratioBtoA: 1.0,
+      outgoingTempoTargetRatio: 1.0,
+      incomingTempoStartRatio: 1.0,
       pctDiff: 0,
       rhythmScore: 0.3,
       tempoPenalty: 0,
@@ -120,15 +124,27 @@ export function evaluateTempoCompatibility(
   }
 
   const pctDiff = smallestAbsRelDiff * 100;
-  const maxAllowedPct = Math.max(0, Math.min(5, maxPct));
+  const maxAllowedPct = Math.max(0, Math.min(12, maxPct));
 
   if (pctDiff <= maxAllowedPct) {
     const desiredRatio = allowTempoAdjust ? bpmA / bestTargetBpm : 1.0;
     const clampedRatio = Math.max(1 - maxAllowedPct / 100, Math.min(1 + maxAllowedPct / 100, desiredRatio));
+
+    // Dual-deck midpoint ramp: Song A nudges up to +-4% toward Song B while Song B meets it cleanly
+    let outgoingTarget = 1.0;
+    let incomingStart = clampedRatio;
+    if (allowTempoAdjust && pctDiff > 2.2) {
+      const midBpm = bpmA * 0.62 + bestTargetBpm * 0.38;
+      outgoingTarget = Math.max(0.955, Math.min(1.045, midBpm / bpmA));
+      incomingStart = Math.max(1 - maxAllowedPct / 100, Math.min(1 + maxAllowedPct / 100, midBpm / bestTargetBpm));
+    }
+
     const rhythmScore = 1.0 - (pctDiff / Math.max(1, maxAllowedPct)) * 0.18;
-    const tempoPenalty = allowTempoAdjust ? (pctDiff / 10) * 0.14 : (pctDiff / 10) * 0.25;
+    const tempoPenalty = allowTempoAdjust ? (pctDiff / 14) * 0.14 : (pctDiff / 10) * 0.25;
     return {
       ratioBtoA: Number(clampedRatio.toFixed(4)),
+      outgoingTempoTargetRatio: Number(outgoingTarget.toFixed(4)),
+      incomingTempoStartRatio: Number(incomingStart.toFixed(4)),
       pctDiff: Number(pctDiff.toFixed(2)),
       rhythmScore: Number(rhythmScore.toFixed(3)),
       tempoPenalty: Number(tempoPenalty.toFixed(3)),
@@ -140,6 +156,8 @@ export function evaluateTempoCompatibility(
   const tempoPenalty = Math.min(0.6, (pctDiff - maxAllowedPct) * 0.05);
   return {
     ratioBtoA: 1.0,
+    outgoingTempoTargetRatio: 1.0,
+    incomingTempoStartRatio: 1.0,
     pctDiff: Number(pctDiff.toFixed(2)),
     rhythmScore: Number(rhythmScore.toFixed(3)),
     tempoPenalty: Number(tempoPenalty.toFixed(3)),
@@ -373,6 +391,9 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     });
 
     // Candidate Strategy 1: Bass-Swap Transition (for rhythmic grooves with sub-bass weight & low vocal clash)
+    const supportsDualRamp = Boolean(capabilities.djWorkletSupported || capabilities.platform === 'android');
+    const midScoopDb = vocalRisk >= 0.42 ? -6.0 : vocalRisk >= 0.28 ? -3.5 : -1.5;
+
     if (canBeatSync && bassHeavyOut && bassHeavyIn && vocalRisk < 0.56 && capabilities.dynamicEqCrossfade) {
       const targetDur = genreHint === 'electronic_groove' ? 8.2 : 6.4;
       const dur = Number(Math.max(2.2, Math.min(targetDur, maxSafeDur)).toFixed(2));
@@ -389,11 +410,14 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         durationSec: dur,
         handoffProgressRatio: 0.48,
         tempoRatio: tempoEval.ratioBtoA,
+        outgoingTempoTargetRatio: supportsDualRamp ? tempoEval.outgoingTempoTargetRatio : 1.0,
+        incomingTempoStartRatio: supportsDualRamp ? tempoEval.incomingTempoStartRatio : tempoEval.ratioBtoA,
+        midScoopDb,
         preservePitch: true,
         gainCompensationDb,
-        outgoingBassCutDb: -10.5,
-        incomingBassStartDb: -11.0,
-        outgoingHighPassHz: 240,
+        outgoingBassCutDb: -12.0,
+        incomingBassStartDb: -12.5,
+        outgoingHighPassHz: 260,
         echoOutWetGain: 0,
         echoDelayMs: beatPeriodMs,
         beatAligned: pair.exitCue.isDownbeat,
@@ -408,6 +432,57 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         keyB: incomingAnalysis?.key?.camelot ?? null,
         genreHint,
         reason: `Bass-swap transition (${outgoingAnalysis?.bpm}→${incomingAnalysis?.bpm} BPM${pair.exitCue.isDownbeat ? ', phrase downbeat locked' : ''})`
+      });
+    }
+
+    // Candidate Strategy 1B: Loop & Echo-Out Extension (when Song A has a short outro tail + clean beat loop)
+    if (
+      capabilities.djWorkletSupported &&
+      canBeatSync &&
+      typeof outgoingAnalysis?.outroLoopStartSec === 'number' &&
+      typeof outgoingAnalysis?.outroLoopDurationSec === 'number' &&
+      outgoingAnalysis.outroLoopDurationSec >= 1.4 &&
+      maxSafeDur < 5.6
+    ) {
+      const loopDur = outgoingAnalysis.outroLoopDurationSec;
+      const targetDur = Number(Math.min(8.4, Math.max(4.4, loopDur * 2)).toFixed(2));
+      const sc = buildScores(0.09);
+      candidatePlans.push({
+        id: makePlanId(outgoingTrack.id, incomingTrack.id, 'loop-echo-out'),
+        strategy: 'loop-echo-out',
+        curveShape: 'equal_power',
+        scores: sc,
+        triggerAtOutgoingSec: triggerSec,
+        handoffOutgoingSec: Number((triggerSec + targetDur * 0.46).toFixed(3)),
+        outgoingEndSec: Number(Math.min(effectiveTrackEnd, triggerSec + targetDur).toFixed(3)),
+        incomingEntrySec: entrySec,
+        durationSec: targetDur,
+        handoffProgressRatio: 0.46,
+        tempoRatio: tempoEval.ratioBtoA,
+        outgoingTempoTargetRatio: tempoEval.outgoingTempoTargetRatio,
+        incomingTempoStartRatio: tempoEval.incomingTempoStartRatio,
+        outroLoopStartSec: outgoingAnalysis.outroLoopStartSec,
+        outroLoopDurationSec: loopDur,
+        midScoopDb: -5.5,
+        preservePitch: true,
+        gainCompensationDb,
+        outgoingBassCutDb: -12.0,
+        incomingBassStartDb: -11.5,
+        outgoingHighPassHz: 320,
+        echoOutWetGain: 0.22,
+        echoDelayMs: Math.max(220, Math.min(580, beatPeriodMs)),
+        beatAligned: true,
+        beatAlignmentConfidence: Math.min(outConf, inConf),
+        phraseConfidence: pair.phraseAlignmentScore,
+        harmonicConfidence: harmEval.score,
+        qualityScore: sc.totalScore,
+        estimatedRisk: Number((vocalRisk * 0.42 + tempoEval.tempoPenalty).toFixed(3)),
+        bpmA: outgoingAnalysis?.bpm ?? null,
+        bpmB: incomingAnalysis?.bpm ?? null,
+        keyA: outgoingAnalysis?.key?.camelot ?? null,
+        keyB: incomingAnalysis?.key?.camelot ?? null,
+        genreHint,
+        reason: `Beat-loop outro extension (${outgoingAnalysis?.bpm}→${incomingAnalysis?.bpm} BPM with dub echo)`
       });
     }
 
@@ -428,11 +503,14 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         durationSec: dur,
         handoffProgressRatio: 0.5,
         tempoRatio: tempoEval.ratioBtoA,
+        outgoingTempoTargetRatio: supportsDualRamp ? tempoEval.outgoingTempoTargetRatio : 1.0,
+        incomingTempoStartRatio: supportsDualRamp ? tempoEval.incomingTempoStartRatio : tempoEval.ratioBtoA,
+        midScoopDb,
         preservePitch: true,
         gainCompensationDb,
-        outgoingBassCutDb: capabilities.dynamicEqCrossfade ? -8.5 : 0,
-        incomingBassStartDb: capabilities.dynamicEqCrossfade ? -9.5 : 0,
-        outgoingHighPassHz: capabilities.dynamicEqCrossfade ? 220 : 20,
+        outgoingBassCutDb: capabilities.dynamicEqCrossfade ? -9.5 : 0,
+        incomingBassStartDb: capabilities.dynamicEqCrossfade ? -10.5 : 0,
+        outgoingHighPassHz: capabilities.dynamicEqCrossfade ? 240 : 20,
         echoOutWetGain: 0,
         echoDelayMs: beatPeriodMs,
         beatAligned: pair.exitCue.isDownbeat,

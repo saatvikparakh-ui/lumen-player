@@ -18,6 +18,7 @@ import {
 import { LumenCuePointEngine } from '../src/services/automix/cuePointEngine.ts';
 import { LumenTransitionQualityEvaluator } from '../src/services/automix/transitionQualityEvaluator.ts';
 import { interpolateColor } from '../src/services/automix/colorBlend.ts';
+import { computeRampedTrackAdvanceSec } from '../src/services/automix/djTransitionWorkletEngine.ts';
 import { sanitizeAudioSettings } from '../src/services/audioSettingsStorage.ts';
 import type { Track } from '../src/types/music.ts';
 import type { AutoMixCapabilities } from '../src/services/automix/autoMixTypes.ts';
@@ -526,4 +527,69 @@ test('Live window capture anchors beats to real playback offset and projects upc
   // Audio settings migration test (legacy 'energetic' -> 'intelligent')
   assert.equal(sanitizeAudioSettings({ automixStyle: 'energetic' as any }).automixStyle, 'intelligent');
   assert.equal(sanitizeAudioSettings({ automixStyle: 'smooth' }).automixStyle, 'smooth');
+});
+
+test('DJ AudioWorklet dual-deck +-10% tempo ramp & handoff advance math are accurate', () => {
+  const tempo = evaluateTempoCompatibility(118, 0.85, 128, 0.85, true, 10.0);
+  assert.equal(tempo.beatMatchEligible, true);
+  assert.ok(tempo.outgoingTempoTargetRatio > 1.0 && tempo.outgoingTempoTargetRatio <= 1.045);
+  assert.ok(tempo.incomingTempoStartRatio < 1.0 && tempo.incomingTempoStartRatio >= 0.90);
+
+  // Over an 8.0s mix starting at 0.95x and relaxing to 1.0x from 62%..100%:
+  // hold = 4.96s * 0.95 = 4.712s; ramp = 3.04s * 0.975 = 2.964s; total = 7.676s
+  const adv = computeRampedTrackAdvanceSec(8.0, 0.95, 1.0, 0.62);
+  assert.ok(Math.abs(adv - 7.676) < 0.002, `Expected ~7.676s advance, got ${adv}`);
+});
+
+test('DJ AudioWorklet selects loop-echo-out or bass-swap with dual-deck ramp when supported', () => {
+  const sr = 22050;
+  const outA = buildTrackAnalysisFromPcm({
+    trackId: 'dj_a',
+    pcmMono: synthesizeDrumPulsePcm(120, 14, sr),
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+  outA.outroLoopStartSec = 172.0;
+  outA.outroLoopDurationSec = 4.0;
+
+  const inB = buildTrackAnalysisFromPcm({
+    trackId: 'dj_b',
+    pcmMono: synthesizeDrumPulsePcm(128, 14, sr),
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+
+  const plan = planAutoMixTransition({
+    outgoingTrack: makeTrack('dj_a', 'DJ Track A'),
+    incomingTrack: makeTrack('dj_b', 'DJ Track B'),
+    outgoingAnalysis: outA,
+    incomingAnalysis: inB,
+    currentTimeSec: 174.0,
+    outgoingDurationSec: 180,
+    mode: 'automatic',
+    isShuffle: false,
+    config: {
+      style: 'intelligent',
+      beatMatching: true,
+      tempoAdjustment: true,
+      maxTempoPercent: 10.0,
+      crossfadeFallbackSec: 4.5
+    },
+    capabilities: { ...DESKTOP_CAPS, djWorkletSupported: true }
+  });
+
+  assert.ok(
+    plan.strategy === 'loop-echo-out' || plan.strategy === 'bass-swap' || plan.strategy === 'beat-blend',
+    `Expected DJ beat-synced strategy, got ${plan.strategy}`
+  );
+  assert.ok(
+    typeof plan.outgoingTempoTargetRatio === 'number' && plan.outgoingTempoTargetRatio > 1.0,
+    `Expected dual-deck outgoing ramp > 1.0, got ${plan.outgoingTempoTargetRatio}`
+  );
+  assert.ok(
+    typeof plan.incomingTempoStartRatio === 'number' && plan.incomingTempoStartRatio < 1.0,
+    `Expected dual-deck incoming start < 1.0, got ${plan.incomingTempoStartRatio}`
+  );
 });

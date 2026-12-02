@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('lumenAPI', {
   getLocalServerInfo: () => ipcRenderer.invoke('server:getInfo'),
   getAudioUrl: (filePath) => ipcRenderer.invoke('audio:getUrl', filePath),
   getArtworkUrl: (filePath) => ipcRenderer.invoke('artwork:getUrl', filePath),
+  fetchAudioBuffer: (url, opts) => ipcRenderer.invoke('audio:fetchBuffer', { url, ...(opts || {}) }),
   
   // Window Controls
   minimizeWindow: () => ipcRenderer.send('window:minimize'),

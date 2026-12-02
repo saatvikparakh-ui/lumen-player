@@ -73,6 +73,7 @@ interface Props {
   onOpenAccountSwitcher?: () => void;
   onOpenAuthModal?: () => void;
   onOpenTvBeam?: () => void;
+  onOpenReleaseGuide?: (mode: 'welcome' | 'whats-new') => void;
 }
 
 interface SearchedArtist {
@@ -90,7 +91,8 @@ export const SettingsHubModal: React.FC<Props> = ({
   dominantColor,
   onOpenAccountSwitcher,
   onOpenAuthModal,
-  onOpenTvBeam
+  onOpenTvBeam,
+  onOpenReleaseGuide
 }) => {
   if (!isOpen) return null;
 
@@ -1223,6 +1225,24 @@ export const SettingsHubModal: React.FC<Props> = ({
                       )}
                     </div>
                   </div>
+                  {onOpenReleaseGuide && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => onOpenReleaseGuide('whats-new')}
+                        className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/25 text-[11px] font-bold text-cyan-300 transition-colors cursor-pointer"
+                      >
+                        What&apos;s New
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenReleaseGuide('welcome')}
+                        className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-white/85 transition-colors cursor-pointer"
+                      >
+                        App Feature Guide
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* 1e. Storage & Cache Cleanup */}

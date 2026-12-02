@@ -15,6 +15,10 @@ import {
 } from '../src/services/audioSettingsStorage.ts';
 import { decideAndroidOtaAction } from '../src/services/otaUpdateLogic.ts';
 import { getPureDarkMode, setPureDarkMode } from '../src/services/themeModeService.ts';
+import {
+  determineLaunchGuideMode,
+  dismissLaunchGuidePermanently
+} from '../src/data/releaseNotes.ts';
 
 test('Guess the Song: clampClipWindow enforces <= 30s and bounds within track duration', () => {
   const normal = clampClipWindow(90, 210, 30);
@@ -165,4 +169,28 @@ test('Audio settings storage persists isDataSaver cleanly', () => {
   assert.equal(loadPersistedAudioSettings(store).isDataSaver, false);
   savePersistedAudioSettings({ isDataSaver: true }, store);
   assert.equal(loadPersistedAudioSettings(store).isDataSaver, true);
+});
+
+test('Release & First-Time Guide: smart split and permanent X dismissal per version', () => {
+  const mem = new Map<string, string>();
+  const store = {
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      mem.set(k, v);
+    }
+  };
+
+  // Fresh install -> shows Welcome Guide
+  assert.equal(determineLaunchGuideMode('2.1.0', store), 'welcome');
+
+  // Clicking X dismisses permanently for 2.1.0
+  dismissLaunchGuidePermanently('2.1.0', store);
+  assert.equal(determineLaunchGuideMode('2.1.0', store), null);
+
+  // When a future update 2.2.0 arrives -> shows What's New
+  assert.equal(determineLaunchGuideMode('2.2.0', store), 'whats-new');
+
+  // Clicking X dismisses permanently for 2.2.0
+  dismissLaunchGuidePermanently('2.2.0', store);
+  assert.equal(determineLaunchGuideMode('2.2.0', store), null);
 });

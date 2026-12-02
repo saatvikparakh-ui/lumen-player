@@ -5,6 +5,7 @@ import { LumenAudio, isNativeAndroid } from '../nativeAudioBridge';
 import { AudioAnalyzerService } from './audioAnalyzerService';
 import { estimateLiveNextBeatSec } from './audioDspAnalyzerLogic';
 import { planAutoMixTransition } from './autoMixTransitionPlanner';
+import { LumenDjTransitionWorkletEngine } from './djTransitionWorkletEngine';
 import type {
   AutoMixCapabilities,
   AutoMixPlan,
@@ -100,24 +101,45 @@ class LumenAutoMixController {
       if (this.isBusyState(this.snap.state)) return;
 
       const remaining = durSec - posSec;
-      // 13s before end: pre-warm ONLY incoming analysis lazily (avoids extra outgoing re-download)
-      if (remaining <= 13 && remaining > 7 && this.autoPrepareTrackId !== track.id && !AudioEngine.getDataSaver()) {
+      const cachedOut = AudioAnalyzerService.getCachedAnalysis(track);
+      const outroRemaining =
+        cachedOut && cachedOut.capability !== 'metadata_only' && cachedOut.outroStartSec > 0
+          ? durSec - cachedOut.outroStartSec
+          : 0;
+      const autoTriggerWindow =
+        outroRemaining >= 8.5 && outroRemaining <= 24 ? outroRemaining : 10.5;
+      const prewarmWindow = Math.min(28, Math.max(16, autoTriggerWindow + 9));
+
+      // Pre-warm incoming track once (reuses AudioStreamBufferCache blob URL -> 0.0 MB duplicate data)
+      if (
+        remaining <= prewarmWindow &&
+        remaining > autoTriggerWindow + 1.5 &&
+        this.autoPrepareTrackId !== track.id &&
+        !AudioEngine.getDataSaver()
+      ) {
         this.autoPrepareTrackId = track.id;
         const upcoming = AudioEngine.peekNextTrack();
         if (upcoming) {
           void AudioEngine.resolveTrackStreamForAutoMix(upcoming).then((resolved) => {
             if (resolved?.streamUrl) {
-              void AudioAnalyzerService.analyzeTrack(upcoming, { resolvedStreamUrl: resolved.streamUrl }).catch(() => {});
-              if (!isNativeAndroid()) {
-                AudioEngine.prewarmDesktopNextDeck(resolved.streamUrl, 0, 1.0, true);
-              }
+              void AudioAnalyzerService.analyzeTrack(upcoming, {
+                resolvedStreamUrl: resolved.streamUrl,
+                durationSec: resolved.duration,
+                dataSaver: AudioEngine.getDataSaver()
+              })
+                .then(() => {
+                  if (!isNativeAndroid()) {
+                    AudioEngine.prewarmDesktopNextDeck(resolved.streamUrl, 0, 1.0, true, upcoming.id);
+                  }
+                })
+                .catch(() => {});
             }
           });
         }
       }
 
-      // 8.5s before natural end: engage Automatic AutoMix planner
-      if (remaining <= 8.5 && remaining >= 1.2 && this.autoTriggeredForTrackId !== track.id) {
+      // Engage Automatic AutoMix right at detected outro boundary (or 10.5s before end)
+      if (remaining <= autoTriggerWindow && remaining >= 1.2 && this.autoTriggeredForTrackId !== track.id) {
         this.autoTriggeredForTrackId = track.id;
         void this.runMixFlow('automatic');
       }
@@ -323,7 +345,8 @@ class LumenAutoMixController {
         dynamicEqCrossfade: true,
         pitchPreservingTempo: true,
         pcmAnalysisSupported: true,
-        supportsAutomaticMode: true
+        supportsAutomaticMode: true,
+        djWorkletSupported: false
       };
     }
     const hasWebAudio = AudioEngine.hasWebAudioGraph() || typeof AudioContext !== 'undefined';
@@ -334,7 +357,8 @@ class LumenAutoMixController {
       dynamicEqCrossfade: hasWebAudio,
       pitchPreservingTempo: true,
       pcmAnalysisSupported: hasWebAudio,
-      supportsAutomaticMode: true
+      supportsAutomaticMode: true,
+      djWorkletSupported: hasWebAudio && LumenDjTransitionWorkletEngine.isSupported()
     };
   }
 
@@ -438,6 +462,10 @@ class LumenAutoMixController {
 
         const [resolvedOut, resolvedIn] = await Promise.all([
           (async (): Promise<TrackAnalysis> => {
+            const cached = AudioAnalyzerService.getCachedAnalysis(outgoing);
+            if (cached && cached.capability === 'full_pcm') {
+              return cached;
+            }
             // 1. Prefer live contiguous 14s PCM ring captured at exact current playback clock (0 network bytes!)
             const liveRing = AudioEngine.getContiguousLiveAudioCapture(outgoing.id);
             if (liveRing) {
@@ -452,21 +480,22 @@ class LumenAutoMixController {
                 return liveAnalysis;
               }
             }
-            const cached = AudioAnalyzerService.getCachedAnalysis(outgoing.id);
             if (cached && cached.capability !== 'metadata_only') {
               return cached;
             }
             return AudioAnalyzerService.analyzeTrack(outgoing, {
               resolvedStreamUrl: outgoing.streamUrl,
               durationSec,
-              timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 1800 : 2400,
-              includeOutroTail: isOutgoingLocal
+              timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 2800 : 3400,
+              includeOutroTail: isOutgoingLocal,
+              dataSaver: AudioEngine.getDataSaver()
             });
           })(),
           AudioAnalyzerService.analyzeTrack(incoming, {
             resolvedStreamUrl: resolvedIncoming.streamUrl,
             durationSec: resolvedIncoming.duration,
-            timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 2200 : 2600
+            timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 3200 : 3800,
+            dataSaver: AudioEngine.getDataSaver()
           })
         ]);
 
@@ -503,7 +532,7 @@ class LumenAutoMixController {
           style,
           beatMatching: AudioEngine.getAutomixBeatMatch(),
           tempoAdjustment: AudioEngine.getAutomixTempoAdjust(),
-          maxTempoPercent: 3.0,
+          maxTempoPercent: caps.djWorkletSupported || isNativeAndroid() ? 10.0 : 3.0,
           crossfadeFallbackSec: AudioEngine.getCrossfade() || 4.5,
           maxWaitWindowSec: 12
         },
@@ -611,7 +640,8 @@ class LumenAutoMixController {
           resolvedIncoming.streamUrl,
           plan.incomingEntrySec,
           plan.tempoRatio,
-          plan.preservePitch
+          plan.preservePitch,
+          incoming.id
         );
       }
 

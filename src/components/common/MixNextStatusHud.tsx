@@ -13,6 +13,7 @@ interface Props {
 const STRATEGY_LABEL: Record<MixStrategy, string> = {
   'beat-blend': 'Beat-Matched Blend',
   'bass-swap': 'Bass-Swap Transition',
+  'loop-echo-out': 'Loop Echo-Out',
   'phrase-cut': 'Phrase-Aligned Cut',
   'energy-blend': 'Energy Blend',
   'filter-blend': 'Filter Tail Blend',

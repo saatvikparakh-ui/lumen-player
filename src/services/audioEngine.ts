@@ -16,6 +16,11 @@ import {
 } from './audioSettingsStorage';
 import { getVerifiedCanonicalCover, fetchItunesCover, isSuspectArtworkUrl } from '../utils/artwork';
 import type { AutoMixPlan, TransitionStyle } from './automix/autoMixTypes';
+import { AudioStreamBufferCache } from './automix/audioStreamBufferCache';
+import {
+  LumenDjTransitionWorkletEngine,
+  type ActiveDjWorkletSession
+} from './automix/djTransitionWorkletEngine';
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -47,6 +52,7 @@ export class AudioEngine {
   private static echoDelayNode: DelayNode | null = null;
   private static echoFeedbackNode: GainNode | null = null;
   private static echoFilterNode: BiquadFilterNode | null = null;
+  private static activeDjWorkletSession: ActiveDjWorkletSession | null = null;
   private static liveRingBuf = new Float32Array(11025 * 14);
   private static liveRingWritePos = 0;
   private static liveRingCount = 0;
@@ -2766,6 +2772,14 @@ export class AudioEngine {
   }
 
   static cancelDesktopAutoMixTransition(): void {
+    if (this.activeDjWorkletSession) {
+      try {
+        this.activeDjWorkletSession.cancel();
+      } catch {
+        // ignore
+      }
+      this.activeDjWorkletSession = null;
+    }
     if (this.activeAutoMixProgressTimer) {
       clearInterval(this.activeAutoMixProgressTimer);
       this.activeAutoMixProgressTimer = null;
@@ -2784,13 +2798,21 @@ export class AudioEngine {
   /**
    * Pre-buffers and pre-seeks the idle HTML5 Audio deck ahead of an upcoming beat-locked transition
    * so clicking Mix Next or triggering Automatic AutoMix starts with near-zero buffering latency.
+   * Reuses AudioStreamBufferCache blob URL when present (0.0 MB duplicate network download).
    */
-  static prewarmDesktopNextDeck(resolvedUrl: string, entrySec = 0, tempoRatio = 1.0, preservePitch = true): void {
+  static prewarmDesktopNextDeck(
+    resolvedUrl: string,
+    entrySec = 0,
+    tempoRatio = 1.0,
+    preservePitch = true,
+    trackId?: string
+  ): void {
     if (isNativeAndroid() || !resolvedUrl) return;
     this.init();
     const incomingDeckId: 'A' | 'B' = this.activeDeck === 'A' ? 'B' : 'A';
     const incomingAudio = incomingDeckId === 'A' ? this.audioA : this.audioB;
-    const fullUrl = resolveApiUrl(resolvedUrl);
+    const cachedBlobUrl = trackId ? AudioStreamBufferCache.getReusablePlaybackUrl(trackId) : null;
+    const fullUrl = cachedBlobUrl || resolveApiUrl(resolvedUrl);
 
     if (incomingAudio.src !== fullUrl) {
       incomingAudio.src = fullUrl;
@@ -2811,8 +2833,12 @@ export class AudioEngine {
   }
 
   /**
-   * Executes a sample-accurate Web Audio dual-deck transition on Desktop with
-   * equal-power / S-curve volume shaping, bass-swap EQ, and high-pass tail clearing.
+   * Executes a sample-accurate Web Audio dual-deck transition on Desktop:
+   * - Uses LumenDjTransitionWorkletEngine (< 1 ms PCM beat lock, dual-deck WSOLA pitch-preserving
+   *   tempo ramp up to +-12%, 3-band LR4 bass swap + vocal carve, swept HPF, dub echo, outro looping)
+   *   whenever both tracks have decoded buffers in AudioStreamBufferCache.
+   * - Automatically falls back to Web Audio HTML5 dual-deck curves when running in Data Saver
+   *   or when decoded PCM is unavailable.
    */
   static async executeDesktopAutoMixTransition(params: {
     incomingTrack: Track;
@@ -2850,7 +2876,9 @@ export class AudioEngine {
     const outgoingEchoSend = outgoingDeckId === 'A' ? this.mixEchoSendA : this.mixEchoSendB;
     const incomingEchoSend = incomingDeckId === 'A' ? this.mixEchoSendA : this.mixEchoSendB;
 
-    const fullIncomingUrl = resolveApiUrl(resolvedUrl);
+    // Reuse cached blob: URL if AudioStreamBufferCache already fetched this track (0.0 MB duplicate download!)
+    const cachedBlobUrl = AudioStreamBufferCache.getReusablePlaybackUrl(incomingTrack.id);
+    const fullIncomingUrl = cachedBlobUrl || resolveApiUrl(resolvedUrl);
     if (incomingAudio.src !== fullIncomingUrl) {
       incomingAudio.src = fullIncomingUrl;
     }
@@ -2860,6 +2888,193 @@ export class AudioEngine {
     (incomingAudio as any).preservesPitch = plan.preservePitch;
     (incomingAudio as any).mozPreservesPitch = plan.preservePitch;
     (incomingAudio as any).webkitPreservesPitch = plan.preservePitch;
+
+    // =========================================================================
+    // PATH A: SAMPLE-ACCURATE DJ AUDIOWORKLET ENGINE (< 1ms PCM BEAT LOCK)
+    // =========================================================================
+    const canTryWorklet =
+      plan.strategy !== 'smooth-crossfade' &&
+      plan.strategy !== 'gapless' &&
+      Boolean(this.ctx && outgoingGain && incomingGain && this.clarityFilters[0]) &&
+      LumenDjTransitionWorkletEngine.isSupported() &&
+      Boolean(this.currentTrack);
+
+    if (canTryWorklet && this.ctx && outgoingGain && incomingGain && this.currentTrack) {
+      const [outBuf, inBuf] = await Promise.all([
+        AudioStreamBufferCache.decodeCachedAudio(this.currentTrack.id, this.ctx),
+        AudioStreamBufferCache.decodeCachedAudio(incomingTrack.id, this.ctx)
+      ]);
+
+      if (outBuf && inBuf && gen === this.playGenerationId) {
+        if (this.ctx.state === 'suspended') {
+          await this.ctx.resume().catch(() => {});
+        }
+
+        const startOffset = Math.max(0.02, Math.min(0.45, scheduleDelaySec));
+        const scheduledStartMs = Date.now() + Math.round(startOffset * 1000);
+        if (startOffset > 0.04) {
+          await new Promise((res) => setTimeout(res, Math.round(startOffset * 1000)));
+        }
+        if (gen !== this.playGenerationId) {
+          onCancelOrError('Transition cancelled');
+          return;
+        }
+
+        let cancelled = false;
+        let handedOffMetadata = false;
+        let audioHandedOff = false;
+        const exactOutStartSec = Math.max(0, outgoingAudio.currentTime || 0);
+        this.isCrossfading = true;
+
+        const commitMetadataOnce = () => {
+          if (handedOffMetadata) return;
+          handedOffMetadata = true;
+          this.finishTrackTelemetry(this.currentTrack, 'completed');
+          const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
+          this.activeDeck = incomingDeckId;
+          this.audio = incomingAudio;
+          this.currentTrack = committed?.track || incomingTrack;
+          this.currentTrackSource = committed?.source || 'user';
+          this.currentTrackAccumulatedSeconds = 0;
+          this.currentTrackLogged = false;
+          this.lastPlayTime = Date.now();
+          this.prebufferedTrackId = null;
+
+          this.setupMediaSession(this.currentTrack);
+          this.notifyTrackChange(this.currentTrack);
+          this.notifyPlayStateChange(true);
+          this.notifyQueueChange();
+          this.saveQueueToStorage();
+          onMetadataHandoff(this.currentTrack);
+        };
+
+        const session = await LumenDjTransitionWorkletEngine.startTransition({
+          ctx: this.ctx,
+          destinationNode: this.clarityFilters[0],
+          outgoingBuffer: outBuf,
+          incomingBuffer: inBuf,
+          outgoingStartSec: exactOutStartSec,
+          incomingEntrySec: Math.max(0, plan.incomingEntrySec || 0),
+          plan,
+          userVolume: this.userVolume,
+          onProgress: (p) => {
+            if (cancelled || gen !== this.playGenerationId) return;
+            onProgress(p);
+            if (!handedOffMetadata && p >= 0.45) {
+              commitMetadataOnce();
+            }
+          },
+          onReadyToHandoffAudio: (exactIncomingTrackSec) => {
+            if (cancelled || audioHandedOff || gen !== this.playGenerationId) return;
+            audioHandedOff = true;
+            try {
+              incomingAudio.playbackRate = 1.0;
+              incomingAudio.volume = this.userVolume;
+              if (Math.abs((incomingAudio.currentTime || 0) - exactIncomingTrackSec) > 0.08) {
+                incomingAudio.currentTime = Math.max(0, exactIncomingTrackSec);
+              }
+              if (this.ctx && incomingGain) {
+                const now = this.ctx.currentTime;
+                incomingGain.gain.cancelScheduledValues(now);
+                incomingGain.gain.setValueAtTime(0.0, now);
+                incomingGain.gain.linearRampToValueAtTime(1.0, now + 0.045);
+              }
+              incomingAudio.play().catch(() => {});
+            } catch {}
+          },
+          onComplete: (finalIncomingTrackSec) => {
+            if (cancelled || gen !== this.playGenerationId) return;
+            commitMetadataOnce();
+            if (!audioHandedOff) {
+              audioHandedOff = true;
+              try {
+                incomingAudio.playbackRate = 1.0;
+                incomingAudio.volume = this.userVolume;
+                incomingAudio.currentTime = Math.max(0, finalIncomingTrackSec);
+                incomingAudio.play().catch(() => {});
+              } catch {}
+            }
+            try {
+              outgoingAudio.pause();
+              outgoingAudio.currentTime = 0;
+              outgoingAudio.playbackRate = 1.0;
+              outgoingAudio.volume = this.userVolume;
+              incomingAudio.playbackRate = 1.0;
+            } catch {}
+            if (this.ctx && outgoingGain && incomingGain) {
+              const now = this.ctx.currentTime;
+              outgoingGain.gain.cancelScheduledValues(now);
+              outgoingGain.gain.setValueAtTime(0.0, now);
+              incomingGain.gain.cancelScheduledValues(now);
+              incomingGain.gain.setValueAtTime(1.0, now);
+            }
+            this.activeDjWorkletSession = null;
+            this.activeAutoMixCleanup = null;
+            this.isCrossfading = false;
+            onComplete();
+          },
+          onError: (errMsg) => {
+            if (cancelled) return;
+            this.cancelDesktopAutoMixTransition();
+            onCancelOrError(errMsg);
+          }
+        });
+
+        if (session) {
+          this.activeDjWorkletSession = session;
+          const actualStartMs = Date.now();
+          onExecutionMetrics?.({
+            scheduledStartMs,
+            actualStartMs,
+            timingErrorMs: actualStartMs - scheduledStartMs,
+            bufferStatus: 'DJ AudioWorklet (<1ms PCM Lock)'
+          });
+
+          // Click-free 35ms handoff from outgoing <audio> into the Worklet
+          const now = this.ctx.currentTime;
+          outgoingGain.gain.cancelScheduledValues(now);
+          outgoingGain.gain.setValueAtTime(1.0, now);
+          outgoingGain.gain.linearRampToValueAtTime(0.0, now + 0.035);
+          incomingGain.gain.cancelScheduledValues(now);
+          incomingGain.gain.setValueAtTime(0.0, now);
+
+          // Pause outgoing <audio> right after the 35ms handoff so it uses 0 CPU
+          const pauseOutTimer = setTimeout(() => {
+            if (!cancelled && gen === this.playGenerationId) {
+              try { outgoingAudio.pause(); } catch {}
+            }
+          }, 55);
+
+          // Pre-seek incoming <audio> to exact expected end position so exit handoff is instant
+          try {
+            incomingAudio.playbackRate = 1.0;
+            incomingAudio.currentTime = Math.max(0, session.getExpectedIncomingEndSec());
+          } catch {}
+
+          this.activeAutoMixCleanup = () => {
+            cancelled = true;
+            clearTimeout(pauseOutTimer);
+            if (this.activeDjWorkletSession === session) {
+              session.cancel();
+              this.activeDjWorkletSession = null;
+            }
+            if (this.ctx && outgoingGain && incomingGain) {
+              const t = this.ctx.currentTime;
+              outgoingGain.gain.cancelScheduledValues(t);
+              incomingGain.gain.cancelScheduledValues(t);
+              outgoingGain.gain.setValueAtTime(this.activeDeck === outgoingDeckId ? 1.0 : 0.0, t);
+              incomingGain.gain.setValueAtTime(this.activeDeck === incomingDeckId ? 1.0 : 0.0, t);
+            }
+          };
+
+          return;
+        }
+      }
+    }
+
+    // =========================================================================
+    // PATH B: WEB AUDIO HTML5 DUAL-DECK FALLBACK (Data Saver / Uncached Streams)
+    // =========================================================================
 
     try {
       incomingAudio.currentTime = Math.max(0, plan.incomingEntrySec || 0);

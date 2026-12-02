@@ -1666,6 +1666,72 @@ class SupabaseServiceClass {
     return Array.from(resultsMap.values());
   }
 
+  private automixCacheTableDisabled = false;
+
+  /**
+   * Optional shared AutoMix track-map lookup (~2 KB JSON). Gracefully no-ops if table is not created.
+   */
+  public async getTrackAnalysisMap(fingerprint: string, expectedVersion: number): Promise<any | null> {
+    if (this.automixCacheTableDisabled || !fingerprint) return null;
+    const client = this.getClient();
+    if (!client) return null;
+
+    try {
+      const { data, error } = await Promise.race([
+        client
+          .from('automix_track_maps')
+          .select('analysis_json, analysis_version')
+          .eq('fingerprint', fingerprint)
+          .maybeSingle(),
+        new Promise<{ data: any; error: any }>((res) => setTimeout(() => res({ data: null, error: 'timeout' }), 650))
+      ]);
+
+      if (error) {
+        const msg = String(error?.message || error?.code || error || '');
+        if (msg.includes('42P01') || msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          this.automixCacheTableDisabled = true;
+        }
+        return null;
+      }
+
+      if (data && data.analysis_version === expectedVersion && data.analysis_json) {
+        return data.analysis_json;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Shares a compact (~2 KB) verified TrackAnalysis JSON map across Desktop & Android.
+   */
+  public async upsertTrackAnalysisMap(fingerprint: string, version: number, analysisJson: any): Promise<void> {
+    if (this.automixCacheTableDisabled || !fingerprint || !analysisJson) return;
+    const client = this.getClient();
+    if (!client) return;
+
+    try {
+      const { error } = await client.from('automix_track_maps').upsert(
+        {
+          fingerprint,
+          analysis_version: version,
+          analysis_json: analysisJson,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'fingerprint' }
+      );
+      if (error) {
+        const msg = String(error?.message || error?.code || '');
+        if (msg.includes('42P01') || msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          this.automixCacheTableDisabled = true;
+        }
+      }
+    } catch {
+      // ignore optional cloud cache errors
+    }
+  }
+
   // =========================================================================
   // 7. AUTO-MIGRATE LOCAL DATA TO SUPABASE (Profiles, Tier Lists, Album Clubs)
   // =========================================================================

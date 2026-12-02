@@ -984,6 +984,86 @@ ipcMain.on('window:close', () => {
   if (mainWindow) mainWindow.close();
 });
 
+// 3b. CORS-Free Bounded Audio Buffer Fetch for Zero-Waste AutoMix (reused for analysis + Deck B playback)
+function fetchAudioBufferWithRedirects(urlStr, maxBytes, timeoutMs, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 6) return reject(new Error('Too many redirects'));
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (e) {
+      return reject(new Error('Invalid audio URL'));
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return reject(new Error('Unsupported protocol'));
+    }
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.get(
+      urlStr,
+      {
+        headers: {
+          'User-Agent': 'Lumen-Desktop-AutoMix/3.0',
+          Accept: 'audio/*,*/*;q=0.8'
+        },
+        timeout: timeoutMs
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          const nextUrl = new URL(res.headers.location, urlStr).toString();
+          res.resume();
+          return resolve(fetchAudioBufferWithRedirects(nextUrl, maxBytes, timeoutMs, redirects + 1));
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          return reject(new Error(`HTTP ${res.statusCode}`));
+        }
+        const contentLength = parseInt(res.headers['content-length'] || '0', 10) || 0;
+        if (contentLength > maxBytes) {
+          res.destroy();
+          return reject(new Error(`Audio exceeds cap (${contentLength} > ${maxBytes})`));
+        }
+        const contentType = res.headers['content-type'] || 'audio/mp4';
+        const chunks = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > maxBytes) {
+            res.destroy();
+            return reject(new Error(`Audio stream exceeded cap (${maxBytes} bytes)`));
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const buf = Buffer.concat(chunks, total);
+          resolve({
+            ok: true,
+            bytes: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+            byteLength: total,
+            contentType
+          });
+        });
+        res.on('error', reject);
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Audio fetch timeout')));
+    req.on('error', reject);
+  });
+}
+
+ipcMain.handle('audio:fetchBuffer', async (_event, payload) => {
+  try {
+    const urlStr = typeof payload === 'string' ? payload : payload?.url;
+    const maxBytes = Math.min(18 * 1024 * 1024, Math.max(256 * 1024, Number(payload?.maxBytes) || 14 * 1024 * 1024));
+    const timeoutMs = Math.min(20000, Math.max(1500, Number(payload?.timeoutMs) || 10000));
+    if (!urlStr || typeof urlStr !== 'string') {
+      return { ok: false, error: 'Missing URL' };
+    }
+    return await fetchAudioBufferWithRedirects(urlStr, maxBytes, timeoutMs);
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Fetch failed' };
+  }
+});
+
 // 4. Electron OTA Auto-Updater IPC Handlers
 ipcMain.handle('ota:getAppInfo', () => {
   return {

@@ -62,8 +62,15 @@ import { ApiClient } from './services/apiClient';
 import { SocialService } from './services/socialService';
 import { SupabaseService } from './services/supabaseService';
 import { AlbumClubService } from './services/albumClubService';
-import { OtaUpdateService } from './services/otaUpdateService';
+import { OtaUpdateService, BUILTIN_APP_VERSION } from './services/otaUpdateService';
 import { OtaUpdateBanner } from './components/common/OtaUpdateBanner';
+import { ReleaseAndGuideModal } from './components/common/ReleaseAndGuideModal';
+import {
+  determineLaunchGuideMode,
+  dismissLaunchGuidePermanently,
+  type LaunchGuideMode,
+  type ReleaseActionType
+} from './data/releaseNotes';
 import { isNativeAndroid, LumenAudio } from './services/nativeAudioBridge';
 import { usePureDarkMode } from './services/themeModeService';
 
@@ -96,6 +103,9 @@ export const App: React.FC = () => {
   const [isTasteModalOpen, setIsTasteModalOpen] = useState(false);
   const [isAudioLabOpen, setIsAudioLabOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [releaseGuideMode, setReleaseGuideMode] = useState<LaunchGuideMode>(() =>
+    determineLaunchGuideMode(BUILTIN_APP_VERSION)
+  );
   const [isRatedSongsOpen, setIsRatedSongsOpen] = useState(false);
   const [playlistOpenMode, setPlaylistOpenMode] = useState<'hub' | 'detail'>('hub');
   const [healedAppBackdropUrl, setHealedAppBackdropUrl] = useState<string | null>(null);
@@ -1498,7 +1508,38 @@ export const App: React.FC = () => {
         onOpenAccountSwitcher={() => setIsAccountSwitcherOpen(true)}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onOpenTvBeam={() => setIsTvBeamModalOpen(true)}
+        onOpenReleaseGuide={(mode) => {
+          setIsSettingsOpen(false);
+          setReleaseGuideMode(mode);
+        }}
       />
+
+      {/* WHAT'S NEW / FIRST-TIME FEATURE GUIDE POPUP (DISMISSES PERMANENTLY ON X) */}
+      {releaseGuideMode && !isAuthModalOpen && (
+        <ReleaseAndGuideModal
+          mode={releaseGuideMode}
+          version={BUILTIN_APP_VERSION}
+          onDismiss={() => {
+            dismissLaunchGuidePermanently(BUILTIN_APP_VERSION);
+            setReleaseGuideMode(null);
+          }}
+          onAction={(action: ReleaseActionType) => {
+            if (action === 'open-settings-playback') {
+              setSettingsTab('playback');
+              setIsSettingsOpen(true);
+            } else if (action === 'open-audio-lab') {
+              setSettingsTab('eq');
+              setIsSettingsOpen(true);
+            } else if (action === 'open-friends') {
+              setCurrentView('friends');
+            } else if (action === 'open-search') {
+              setCurrentView('search');
+            } else if (action === 'open-library') {
+              setCurrentView('playlist');
+            }
+          }}
+        />
+      )}
 
       {/* RATED SONGS LIQUID GLASS VIEW */}
       <RatedSongsModal

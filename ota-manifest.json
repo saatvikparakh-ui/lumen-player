@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.0.1",
-  "webBundleVersion": "2.0.1",
-  "minNativeVersionCode": 21,
+  "appVersion": "2.1.0",
+  "webBundleVersion": "2.1.0",
+  "minNativeVersionCode": 22,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "de4dc3c6baff78bead73e81d841f53ca3f0e9c8e4f912d70c86170503c502c5b",
+  "webBundleSha256": "67cfcb4b911196797f39a801187de528970193bb618a186a008df663f51b8888",
   "androidNative": {
-    "versionCode": 21,
-    "versionName": "2.0.1",
+    "versionCode": 22,
+    "versionName": "2.1.0",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "2b793117426cdb668ad41d3cd536b376522b33319281f738de996da2a9325f58",
-    "releaseNotes": "Lumen v2.0.1 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
+    "apkSha256": "684bf12b272d2e2570153b0bf24db2a955f19c21117fb47731a8d794dcdfc761",
+    "releaseNotes": "Lumen v2.1.0 — Sample-accurate DJ AudioWorklet engine (<1ms beat lock, ±10% dual-deck tempo ramp, 3-band bass-swap isolator, outro beat-looping & dub echo), Android Exact-Sync ±10% Sonic AutoMix, zero-waste audio caching, and new dismissible What's New & First-Time App Guide popups."
   },
   "windows": {
-    "version": "2.0.1",
+    "version": "2.1.0",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "d1bf61271e7a48efc30b9276946d701a6cb0e965721bfcb3ddf63dca39bec65f",
-    "releaseNotes": "Lumen v2.0.1 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
+    "installerSha256": "e6c11b1b667985e5cac2a53ab29a46aa59e63844562496b089fc80e3ef063c77",
+    "releaseNotes": "Lumen v2.1.0 — Sample-accurate DJ AudioWorklet engine (<1ms beat lock, ±10% dual-deck tempo ramp, 3-band bass-swap isolator, outro beat-looping & dub echo), Android Exact-Sync ±10% Sonic AutoMix, zero-waste audio caching, and new dismissible What's New & First-Time App Guide popups."
   },
-  "releaseNotes": "Lumen v2.0.1 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).",
-  "publishedAt": "2026-12-02T11:54:53.790Z"
+  "releaseNotes": "Lumen v2.1.0 — Sample-accurate DJ AudioWorklet engine (<1ms beat lock, ±10% dual-deck tempo ramp, 3-band bass-swap isolator, outro beat-looping & dub echo), Android Exact-Sync ±10% Sonic AutoMix, zero-waste audio caching, and new dismissible What's New & First-Time App Guide popups.",
+  "publishedAt": "2026-12-02T16:30:00.000Z"
 }

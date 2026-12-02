@@ -8,7 +8,7 @@ import type {
   AnalysisCapability
 } from './autoMixTypes';
 
-export const AUTOMIX_ANALYSIS_VERSION = 3;
+export const AUTOMIX_ANALYSIS_VERSION = 4;
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 // Krumhansl-Schmuckler tonal hierarchy templates (rotated cleanly for each root)
@@ -270,7 +270,7 @@ export function estimateBpmAndBeatGrid(
     return { bpm: null, confidence: 0, beats: [], downbeats: [] };
   }
 
-  // Normalized autocorrelation over candidate BPM range [65 .. 185]
+  // Normalized comb-filter autocorrelation over candidate BPM range [65 .. 185] (including 4-beat bar periodicity)
   const minBpm = 65;
   const maxBpm = 185;
   const scores: Array<{ bpm: number; score: number }> = [];
@@ -285,14 +285,16 @@ export function estimateBpmAndBeatGrid(
     return { bpm: null, confidence: 0, beats: [], downbeats: [] };
   }
 
-  for (let bpm = minBpm; bpm <= maxBpm; bpm += 0.5) {
+  const evalBpmScore = (bpm: number): number => {
     const periodFrames = 60 / (bpm * hopSec);
     const lag1 = Math.round(periodFrames);
     const lag2 = Math.round(periodFrames * 2);
-    if (lag1 <= 1 || lag1 >= n - 2) continue;
+    const lag4 = Math.round(periodFrames * 4);
+    if (lag1 <= 1 || lag1 >= n - 2) return -1;
 
     let sum1 = 0;
     let sum2 = 0;
+    let sum4 = 0;
     for (let i = 0; i < n - lag1; i++) {
       sum1 += (smoothedOnset[i] - meanOnset) * (smoothedOnset[i + lag1] - meanOnset);
     }
@@ -301,11 +303,25 @@ export function estimateBpmAndBeatGrid(
         sum2 += (smoothedOnset[i] - meanOnset) * (smoothedOnset[i + lag2] - meanOnset);
       }
     }
+    if (lag4 < n - 2) {
+      for (let i = 0; i < n - lag4; i++) {
+        sum4 += (smoothedOnset[i] - meanOnset) * (smoothedOnset[i + lag4] - meanOnset);
+      }
+    }
 
-    // Perceptual tempo prior centered gently around ~116 BPM to resolve half/double octave ambiguity
     const octavePrior = Math.exp(-0.5 * Math.pow((Math.log2(bpm / 118)) / 0.52, 2));
-    const corr = (sum1 / energy) * 0.72 + (sum2 / energy) * 0.28;
-    scores.push({ bpm, score: corr * (0.78 + 0.22 * octavePrior) });
+    const corr =
+      lag4 < n - 2
+        ? (sum1 / energy) * 0.56 + (sum2 / energy) * 0.26 + (sum4 / energy) * 0.18
+        : (sum1 / energy) * 0.72 + (sum2 / energy) * 0.28;
+    return corr * (0.78 + 0.22 * octavePrior);
+  };
+
+  for (let bpm = minBpm; bpm <= maxBpm; bpm += 0.5) {
+    const score = evalBpmScore(bpm);
+    if (score > -0.5) {
+      scores.push({ bpm, score });
+    }
   }
 
   if (scores.length === 0) {
@@ -324,6 +340,20 @@ export function estimateBpmAndBeatGrid(
   } else if (best.bpm > 158 && halfCand && halfCand.score > best.score * 0.78) {
     best = halfCand;
   }
+
+  // Fine sub-BPM refinement (+-0.5 BPM in 0.05 BPM steps) so long beat grids never drift
+  let refinedBpm = best.bpm;
+  let refinedScore = best.score;
+  for (let delta = -0.45; delta <= 0.46; delta += 0.05) {
+    const candBpm = best.bpm + delta;
+    if (candBpm < minBpm || candBpm > maxBpm) continue;
+    const sc = evalBpmScore(candBpm);
+    if (sc > refinedScore) {
+      refinedScore = sc;
+      refinedBpm = candBpm;
+    }
+  }
+  best = { bpm: refinedBpm, score: refinedScore };
 
   const confidence = Math.max(0, Math.min(1, best.score * 1.45));
   if (confidence < 0.16) {
@@ -404,7 +434,7 @@ export function estimateBpmAndBeatGrid(
   }
 
   return {
-    bpm: Number(best.bpm.toFixed(1)),
+    bpm: Number(best.bpm.toFixed(2)),
     confidence: Number(confidence.toFixed(3)),
     beats,
     downbeats
@@ -1067,4 +1097,232 @@ export function estimateLiveNextBeatSec(params: {
     return Number(t.toFixed(3));
   }
   return null;
+}
+
+/**
+ * High-accuracy multi-window DJ track analyzer:
+ * Analyzes Intro (0..32s), Mid-Groove (~35%..55% where full drums play), and Outro (last ~38s)
+ * at downsampled mono ~11 kHz so BPM is never fooled by ambient intros, outro beats have zero
+ * extrapolation drift, true chorus->outro exit points are found, and a clean 2-bar/4-bar
+ * outro beat loop anchor is extracted for tracks with short tails.
+ */
+export function buildFullTrackMultiWindowAnalysis(params: {
+  trackId: string;
+  introPcm: Float32Array;
+  midGroovePcm?: Float32Array;
+  midOffsetSec?: number;
+  outroPcm?: Float32Array;
+  outroOffsetSec?: number;
+  sampleRate: number;
+  knownDurationSec: number;
+}): TrackAnalysis {
+  const {
+    trackId,
+    introPcm,
+    midGroovePcm,
+    midOffsetSec = 0,
+    outroPcm,
+    outroOffsetSec = 0,
+    sampleRate,
+    knownDurationSec
+  } = params;
+
+  // 1. Base intro analysis (extracts leading silence, openingDropSec, intro energy & vocal profile)
+  let analysis = buildTrackAnalysisFromPcm({
+    trackId,
+    pcmMono: introPcm,
+    sampleRate,
+    knownDurationSec,
+    capability: outroPcm && outroPcm.length > sampleRate * 8 ? 'full_pcm' : 'partial_stream'
+  });
+
+  // 2. Analyze Middle Groove (where the true rhythmic pocket & harmonic key live!)
+  let grooveBpm: number | null = null;
+  let grooveConf = 0;
+  let grooveKey = analysis.key;
+  let grooveLoudness = analysis.loudnessLufs;
+  let grooveBassRatio = analysis.bassRatioAvg;
+  if (midGroovePcm && midGroovePcm.length >= sampleRate * 6) {
+    const midDur = midGroovePcm.length / Math.max(8000, sampleRate);
+    const midFeat = extractSpectralFeatures(midGroovePcm, sampleRate, 1024, 512);
+    const midTempo = estimateBpmAndBeatGrid(midFeat.bassFlux, midFeat.totalFlux, midFeat.hopSec, midDur, midOffsetSec);
+    const midKey = estimateMusicalKey(midFeat.chromaBins);
+
+    if (midTempo.bpm && midTempo.confidence >= 0.24) {
+      grooveBpm = midTempo.bpm;
+      grooveConf = midTempo.confidence;
+    }
+    if (midKey && (!grooveKey || midKey.confidence > grooveKey.confidence)) {
+      grooveKey = midKey;
+    }
+
+    let sq = 0;
+    let active = 0;
+    for (let i = 0; i < midGroovePcm.length; i++) {
+      const a = Math.abs(midGroovePcm[i]);
+      if (a > 0.008) {
+        sq += a * a;
+        active++;
+      }
+    }
+    if (active > 0) {
+      const rms = Math.sqrt(sq / active);
+      grooveLoudness = Number(Math.max(-36, Math.min(-4, 20 * Math.log10(Math.max(1e-4, rms)) - 0.7)).toFixed(1));
+    }
+    grooveBassRatio = midFeat.bassRatioAvg;
+  }
+
+  // Prefer mid-groove BPM when stronger (ambient/vocal intros often fool intro-only BPM)
+  const introConf = analysis.tempoConfidence;
+  const canonicalBpm =
+    grooveBpm && (grooveConf >= introConf * 0.85 || !analysis.bpm)
+      ? grooveBpm
+      : analysis.bpm || grooveBpm;
+  const canonicalConf = Math.max(introConf, grooveConf);
+
+  // Re-evaluate intro opening drop up to 24s in if introPcm is longer than 14s
+  const introDur = introPcm.length / Math.max(8000, sampleRate);
+  if (introDur > 14 && canonicalBpm) {
+    const introFeat = extractSpectralFeatures(introPcm, sampleRate, 1024, 512);
+    const introTempo = estimateBpmAndBeatGrid(introFeat.bassFlux, introFeat.totalFlux, introFeat.hopSec, introDur, 0);
+    const searchDownbeats = introTempo.downbeats.length > 0 ? introTempo.downbeats : analysis.downbeats;
+    let maxBass = 0;
+    for (let i = 0; i < introFeat.bassFlux.length; i++) {
+      if (introFeat.bassFlux[i] > maxBass) maxBass = introFeat.bassFlux[i];
+    }
+    if (maxBass > 0.15) {
+      for (const db of searchDownbeats) {
+        if (db < analysis.silenceStartSec || db > Math.min(24, introDur - 2)) continue;
+        const fIdx = Math.round(db / introFeat.hopSec);
+        if (fIdx >= 0 && fIdx < introFeat.rmsEnvelope.length) {
+          const localBass = introFeat.bassFlux[fIdx] || 0;
+          const localRms = introFeat.rmsEnvelope[fIdx] || 0;
+          if (localBass >= maxBass * 0.35 && localRms >= 0.03) {
+            analysis = {
+              ...analysis,
+              openingDropSec: Number(db.toFixed(3)),
+              candidateEntryPoints: [
+                {
+                  timeSec: Number(db.toFixed(3)),
+                  kind: 'entry',
+                  label: 'drum_entrance',
+                  score: 0.91,
+                  energy: Number(Math.min(1, localRms * 3.5).toFixed(2)),
+                  vocalProb: Number((introFeat.vocalLikelihood[fIdx] || 0.25).toFixed(2)),
+                  isDownbeat: true
+                },
+                ...analysis.candidateEntryPoints.filter((c) => Math.abs(c.timeSec - db) > 0.4)
+              ]
+            };
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  analysis = {
+    ...analysis,
+    bpm: canonicalBpm,
+    tempoConfidence: Number(canonicalConf.toFixed(3)),
+    key: grooveKey,
+    loudnessLufs: grooveLoudness,
+    bassRatioAvg: grooveBassRatio
+  };
+
+  // 3. Merge true Outro window (last ~38s) for zero-drift ending beats, chorus->outro drops & loop anchor
+  if (outroPcm && outroPcm.length >= sampleRate * 8) {
+    analysis = mergeOutroAnalysis({
+      baseAnalysis: analysis,
+      tailPcm: outroPcm,
+      sampleRate,
+      outroStartOffsetSec: outroOffsetSec,
+      knownDurationSec
+    });
+
+    // Extract rich outro exit cues (energy step-downs, vocal-free 4-bar downbeats) & clean loop anchor
+    const outFeat = extractSpectralFeatures(outroPcm, sampleRate, 1024, 512);
+    const outDur = outroPcm.length / Math.max(8000, sampleRate);
+    const outTempo = estimateBpmAndBeatGrid(outFeat.bassFlux, outFeat.totalFlux, outFeat.hopSec, outDur, outroOffsetSec);
+    const effectiveBpm = outTempo.bpm || canonicalBpm;
+
+    const richExits: CuePointCandidate[] = [...analysis.candidateExitPoints];
+    let outroLoopStartSec: number | undefined;
+    let outroLoopDurationSec: number | undefined;
+
+    if (outTempo.downbeats.length >= 3 && effectiveBpm) {
+      const barSec = (60 / effectiveBpm) * 4;
+      let bestLoopScore = -1;
+
+      for (let i = 0; i < outTempo.downbeats.length; i++) {
+        const db = outTempo.downbeats[i];
+        const marginToEnd = analysis.silenceEndSec - db;
+        if (marginToEnd < 4.0) continue;
+
+        const fStart = Math.max(0, Math.round((db - outroOffsetSec) / outFeat.hopSec));
+        const fEnd = Math.min(outFeat.rmsEnvelope.length, fStart + Math.round((barSec * 2) / outFeat.hopSec));
+        if (fEnd <= fStart) continue;
+
+        let eSum = 0;
+        let vSum = 0;
+        let bSum = 0;
+        for (let f = fStart; f < fEnd; f++) {
+          eSum += outFeat.rmsEnvelope[f];
+          vSum += outFeat.vocalLikelihood[f];
+          bSum += outFeat.bassFlux[f];
+        }
+        const cnt = fEnd - fStart;
+        const avgE = Math.min(1, (eSum / cnt) * 3.4);
+        const avgV = vSum / cnt;
+        const avgB = bSum / cnt;
+
+        // Strong DJ exit window: 12..34s before silence end, low vocals, clear groove
+        const inSweetSpot = marginToEnd >= 10 && marginToEnd <= 34;
+        const exitScore =
+          (inSweetSpot ? 0.86 : 0.72) +
+          (avgV < 0.36 ? 0.1 : -avgV * 0.14) +
+          (avgE > 0.25 && avgE < 0.82 ? 0.04 : 0);
+
+        richExits.push({
+          timeSec: Number(db.toFixed(3)),
+          kind: 'exit',
+          label: avgV < 0.36 ? 'instrumental_outro_downbeat' : 'outro_phrase_downbeat',
+          score: Number(Math.max(0.45, Math.min(0.98, exitScore)).toFixed(3)),
+          energy: Number(avgE.toFixed(2)),
+          vocalProb: Number(avgV.toFixed(2)),
+          isDownbeat: true
+        });
+
+        // Clean 2-bar or 4-bar beat loop candidate (needs solid groove, low vocals, enough audio left)
+        const loopBars = marginToEnd >= barSec * 4.2 ? 4 : marginToEnd >= barSec * 2.2 ? 2 : 0;
+        if (loopBars > 0 && avgE >= 0.18 && avgV < 0.45) {
+          const loopScore = (1 - avgV) * 0.55 + Math.min(1, avgB * 1.4) * 0.3 + (loopBars === 4 ? 0.15 : 0.05);
+          if (loopScore > bestLoopScore) {
+            bestLoopScore = loopScore;
+            outroLoopStartSec = Number(db.toFixed(3));
+            outroLoopDurationSec = Number((barSec * loopBars).toFixed(3));
+          }
+        }
+      }
+    }
+
+    // Deduplicate exit candidates within 0.4s
+    const dedupExits: CuePointCandidate[] = [];
+    richExits.sort((a, b) => b.score - a.score);
+    for (const c of richExits) {
+      if (!dedupExits.some((e) => Math.abs(e.timeSec - c.timeSec) < 0.4)) {
+        dedupExits.push(c);
+      }
+    }
+
+    analysis = {
+      ...analysis,
+      outroLoopStartSec,
+      outroLoopDurationSec,
+      candidateExitPoints: dedupExits.slice(0, 12),
+      capability: 'full_pcm'
+    };
+  }
+
+  return analysis;
 }

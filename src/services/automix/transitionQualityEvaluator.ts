@@ -25,11 +25,17 @@ export class LumenTransitionQualityEvaluator {
     const issues: string[] = [];
     const repaired: AutoMixPlan = { ...candidate };
 
-    // 1. Clamp tempo stretch strictly inside conservative pitch-preserving guard
-    if (Math.abs(repaired.tempoRatio - 1.0) > 0.032) {
-      issues.push('Tempo adjustment exceeded conservative 3.2% limit');
+    // 1. Clamp tempo stretch inside pitch-preserving guard (+-11.5% for DJ Worklet/Sonic dual-ramp, +-3.5% for plain HTML5)
+    const hasDualRampEngine =
+      typeof repaired.outgoingTempoTargetRatio === 'number' ||
+      typeof repaired.incomingTempoStartRatio === 'number';
+    const maxSafeTempoDelta = hasDualRampEngine ? 0.115 : 0.035;
+    if (Math.abs(repaired.tempoRatio - 1.0) > maxSafeTempoDelta) {
+      issues.push(`Tempo adjustment exceeded ${(maxSafeTempoDelta * 100).toFixed(1)}% pitch-preserving limit`);
       repaired.tempoRatio = 1.0;
-      if (repaired.strategy === 'beat-blend' || repaired.strategy === 'bass-swap') {
+      repaired.outgoingTempoTargetRatio = 1.0;
+      repaired.incomingTempoStartRatio = 1.0;
+      if (repaired.strategy === 'beat-blend' || repaired.strategy === 'bass-swap' || repaired.strategy === 'loop-echo-out') {
         repaired.strategy = 'phrase-cut';
         repaired.durationSec = Math.min(2.0, repaired.durationSec);
         repaired.fallbackReason = 'Excessive tempo stretch avoided cleanly';
