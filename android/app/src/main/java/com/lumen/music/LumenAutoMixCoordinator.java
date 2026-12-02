@@ -78,7 +78,7 @@ public class LumenAutoMixCoordinator {
                 .build();
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(3500, 8000, 180, 150)
+                .setBufferDurationsMs(2500, 6000, 180, 150)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
@@ -456,7 +456,7 @@ public class LumenAutoMixCoordinator {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
             boolean outputDone = false;
-            long deadlineMs = System.currentTimeMillis() + 2500L;
+            long deadlineMs = System.currentTimeMillis() + 3800L;
 
             while (!outputDone && outCount < maxOutSamples && System.currentTimeMillis() < deadlineMs) {
                 if (!inputDone) {

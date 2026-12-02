@@ -120,9 +120,9 @@ export const MixNextStatusHud: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Status Copy + Musical Telemetry */}
+        {/* Status Copy */}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center flex-nowrap gap-1.5 overflow-hidden">
             <span
               className="inline-block w-1.5 h-1.5 rounded-full flex-shrink-0"
               style={{
@@ -133,11 +133,11 @@ export const MixNextStatusHud: React.FC<Props> = ({
                     : dominantColor
               }}
             />
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/85">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/85 whitespace-nowrap flex-shrink-0">
               {heading}
             </span>
             {strategyText && isBusy && (
-              <span className="text-[9.5px] px-1.5 py-0.5 rounded-full bg-white/[0.08] border border-white/10 text-white/75 truncate">
+              <span className="text-[9.5px] px-1.5 py-0.5 rounded-full bg-white/[0.08] border border-white/10 text-white/75 truncate whitespace-nowrap min-w-0">
                 {strategyText}
               </span>
             )}
@@ -150,37 +150,6 @@ export const MixNextStatusHud: React.FC<Props> = ({
                 : snap.incomingTrackTitle
               : snap.statusMessage || 'Ready'}
           </div>
-
-          {/* Real DSP BPM / Key telemetry when available, otherwise clean status message */}
-          {(snap.outgoingBpm || snap.incomingBpm || snap.outgoingCamelot || snap.incomingCamelot) && isBusy ? (
-            <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[10px] font-mono text-white/60">
-              {snap.outgoingBpm && snap.incomingBpm ? (
-                <span>
-                  {Math.round(snap.outgoingBpm)} → {Math.round(snap.incomingBpm)} BPM
-                </span>
-              ) : snap.incomingBpm ? (
-                <span>{Math.round(snap.incomingBpm)} BPM</span>
-              ) : null}
-              {snap.outgoingCamelot && snap.incomingCamelot && (
-                <>
-                  <span className="text-white/25">•</span>
-                  <span>
-                    {snap.outgoingCamelot} → {snap.incomingCamelot}
-                  </span>
-                </>
-              )}
-              {typeof snap.tempoMatchPct === 'number' && snap.tempoMatchPct !== 0 && (
-                <>
-                  <span className="text-white/25">•</span>
-                  <span style={{ color: dominantColor }}>
-                    {snap.tempoMatchPct > 0 ? `+${snap.tempoMatchPct}%` : `${snap.tempoMatchPct}%`}
-                  </span>
-                </>
-              )}
-            </div>
-          ) : snap.statusMessage && snap.incomingTrackTitle ? (
-            <div className="text-[10px] text-white/55 truncate mt-0.5">{snap.statusMessage}</div>
-          ) : null}
         </div>
 
         {/* Cancel Action while Mixing / Preparing */}

@@ -279,12 +279,12 @@ public class LumenPlaybackService extends MediaSessionService {
         // Data-efficient fast-start LoadControl paired with 160MB SimpleCache disk reuse
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                        6000,   // minBufferMs
-                        15000,  // maxBufferMs (15s lookahead saves skip bandwidth; SimpleCache handles repeats)
+                        2500,   // minBufferMs (low skip overhead)
+                        9000,   // maxBufferMs (9s lookahead minimizes cellular/Wi-Fi waste; SimpleCache handles repeats)
                         200,    // bufferForPlaybackMs
                         150     // bufferForPlaybackAfterRebufferMs
                 )
-                .setBackBuffer(15000, true)
+                .setBackBuffer(10000, true)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 

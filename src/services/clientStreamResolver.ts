@@ -14,16 +14,19 @@ export interface DirectResolvedStream {
 const SAAVN_DES_KEY = '38346591';
 const BANNED_PATTERNS = /\b(slowed|reverb|nightcore|sped\s*up|speed\s*up|speedup|karaoke|tribute|remix|mashup|lofi|instrumental)\b/i;
 
-function shouldUseDataSaverStream(): boolean {
+function getPreferredStreamTier(): 'low' | 'balanced' | 'high' {
   const settings = loadPersistedAudioSettings();
-  if (settings.audioQuality === 'balanced' || settings.isDataSaver) {
-    return true;
+  if (settings.isDataSaver) {
+    return 'low';
   }
   try {
     const conn = (navigator as any)?.connection;
-    if (conn?.saveData === true) return true;
+    if (conn?.saveData === true) return 'low';
   } catch (_) {}
-  return false;
+  if (settings.audioQuality === 'lossless') {
+    return 'high';
+  }
+  return 'balanced';
 }
 
 function cleanStringForMatch(str: string = ''): string {
@@ -120,8 +123,8 @@ export class ClientStreamResolver {
     const cleanArtist = (artist || '').trim();
     const cleanAlbum = (album || '').replace(/\s*\(.+?\)/gi, '').trim();
 
-    const dataSaver = shouldUseDataSaverStream();
-    const cacheKey = `${dataSaver ? '160' : '320'}::${cleanArtist.toLowerCase()} - ${cleanTitle.toLowerCase()}`;
+    const streamTier = getPreferredStreamTier();
+    const cacheKey = `${streamTier}::${cleanArtist.toLowerCase()} - ${cleanTitle.toLowerCase()}`;
     if (this.cache.has(cacheKey)) {
       return this.cache.get(cacheKey)!;
     }
@@ -243,14 +246,23 @@ export class ClientStreamResolver {
 
           const rawUrl = decrypted.toString(CryptoJS.enc.Utf8);
           if (rawUrl && rawUrl.startsWith('http')) {
-            // In Data Saver / Balanced mode use crisp 160kbps AAC (~50% less data); otherwise full 320kbps studio master
-            const targetUrl = dataSaver
-              ? rawUrl
-                  .replace(/_96\.mp4|_320\.mp4/, '_160.mp4')
-                  .replace(/_96\.m4a|_320\.m4a/, '_160.m4a')
-              : rawUrl
-                  .replace(/_96\.mp4|_160\.mp4/, '_320.mp4')
-                  .replace(/_96\.m4a|_160\.m4a/, '_320.m4a');
+            // Ultra-efficient bitrate selection:
+            // - Data Saver: 96kbps AAC (~0.7 MB/min, ~70% less data)
+            // - Balanced / Default: 160kbps AAC (~1.2 MB/min, ~50% less data, crisp perceptual transparency)
+            // - 320kbps Studio ('lossless'): 320kbps AAC (explicit user opt-in only)
+            const tier = getPreferredStreamTier();
+            const targetUrl =
+              tier === 'low'
+                ? rawUrl
+                    .replace(/_160\.mp4|_320\.mp4/, '_96.mp4')
+                    .replace(/_160\.m4a|_320\.m4a/, '_96.m4a')
+                : tier === 'high'
+                  ? rawUrl
+                      .replace(/_96\.mp4|_160\.mp4/, '_320.mp4')
+                      .replace(/_96\.m4a|_160\.m4a/, '_320.m4a')
+                  : rawUrl
+                      .replace(/_96\.mp4|_320\.mp4/, '_160.mp4')
+                      .replace(/_96\.m4a|_320\.m4a/, '_160.m4a');
 
             const resolved: DirectResolvedStream = {
               streamUrl: targetUrl,
@@ -261,7 +273,7 @@ export class ClientStreamResolver {
               isDirectCdn: true
             };
 
-            console.info(`[ClientStreamResolver] Resolved direct ${dataSaver ? '160k Data-Saver' : '320k'} stream: "${resolved.title}" by ${resolved.artist}`);
+            console.info(`[ClientStreamResolver] Resolved direct ${tier === 'low' ? '96k Data-Saver' : tier === 'high' ? '320k Studio' : '160k Balanced'} stream: "${resolved.title}" by ${resolved.artist}`);
             this.storeCache(cacheKey, resolved);
             return resolved;
           }

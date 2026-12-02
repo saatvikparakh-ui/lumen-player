@@ -207,8 +207,8 @@ class AudioAnalyzerServiceClass {
             let analysis = existing && existing.capability !== 'metadata_only' ? existing : null;
             if (!analysis) {
               const nativeRes = await Promise.race([
-                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 12, startOffsetSec: 0 }),
-                new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 2400))
+                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 8, startOffsetSec: 0 }),
+                new Promise<null>((res) => setTimeout(() => res(null), options.timeoutMs ?? 4000))
               ]);
               if (nativeRes && Array.isArray(nativeRes.samples) && nativeRes.samples.length >= 8192) {
                 const pcmArr = new Float32Array(nativeRes.samples);
@@ -219,16 +219,18 @@ class AudioAnalyzerServiceClass {
                   pcmMono: pcmArr,
                   sampleRate: sRate,
                   knownDurationSec: knownDur,
-                  capability: knownDur <= 16 ? 'full_pcm' : 'partial_stream'
+                  capability: knownDur <= 12 ? 'full_pcm' : 'partial_stream'
                 });
               }
             }
 
-            if (analysis && options.includeOutroTail && knownDur > 42 && typeof analysis.tailAnchorBeatSec !== 'number') {
+            // Only perform secondary outro-tail decode for local files (saves 100% extra remote network data)
+            const isLocalNative = fullUrl.startsWith('file://') || fullUrl.startsWith('content://');
+            if (isLocalNative && analysis && options.includeOutroTail && knownDur > 42 && typeof analysis.tailAnchorBeatSec !== 'number') {
               const tailOffsetSec = Math.max(16, Math.floor(knownDur - 18));
               const tailRes = await Promise.race([
-                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 12, startOffsetSec: tailOffsetSec }),
-                new Promise<null>((res) => setTimeout(() => res(null), 2000))
+                LumenAudio.analyzeTrackAudio({ url: fullUrl, maxSeconds: 8, startOffsetSec: tailOffsetSec }),
+                new Promise<null>((res) => setTimeout(() => res(null), 2200))
               ]);
               if (tailRes && Array.isArray(tailRes.samples) && tailRes.samples.length >= 8192) {
                 analysis = mergeOutroAnalysis({
@@ -263,7 +265,7 @@ class AudioAnalyzerServiceClass {
 
             const res = await fetch(fullUrl, {
               method: 'GET',
-              headers: isLocalOrBlob ? undefined : { Range: 'bytes=0-327679' },
+              headers: isLocalOrBlob ? undefined : { Range: 'bytes=0-262143' },
               mode: 'cors',
               signal: controller.signal
             });

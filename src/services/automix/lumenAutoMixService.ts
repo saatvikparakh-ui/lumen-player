@@ -459,14 +459,14 @@ class LumenAutoMixController {
             return AudioAnalyzerService.analyzeTrack(outgoing, {
               resolvedStreamUrl: outgoing.streamUrl,
               durationSec,
-              timeoutMs: mode === 'manual' ? 1400 : 2400,
+              timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 1800 : 2400,
               includeOutroTail: isOutgoingLocal
             });
           })(),
           AudioAnalyzerService.analyzeTrack(incoming, {
             resolvedStreamUrl: resolvedIncoming.streamUrl,
             durationSec: resolvedIncoming.duration,
-            timeoutMs: mode === 'manual' ? 1800 : 2600
+            timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 2200 : 2600
           })
         ]);
 

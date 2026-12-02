@@ -34,7 +34,7 @@ export const DEFAULT_AUDIO_SETTINGS: PersistedAudioSettings = {
   isHiFiMode: true,
   isStudioClarity: true,
   isDataSaver: false,
-  audioQuality: 'opus',
+  audioQuality: 'balanced',
   eqPreset: 'Flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 };

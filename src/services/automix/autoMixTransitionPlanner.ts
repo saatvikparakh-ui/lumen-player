@@ -344,8 +344,8 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     (incomingAnalysis?.beats?.length ?? 0) >= 3;
 
   const hasReliableStructure =
-    (outgoingAnalysis?.phrases?.length ?? 0) >= 1 &&
-    (outgoingAnalysis?.capability !== 'metadata_only');
+    ((outgoingAnalysis?.phrases?.length ?? 0) >= 1 && outgoingAnalysis?.capability !== 'metadata_only') ||
+    ((incomingAnalysis?.phrases?.length ?? 0) >= 1 && incomingAnalysis?.capability !== 'metadata_only');
 
   const bassHeavyOut = (outgoingAnalysis?.bassRatioAvg ?? 0.34) >= 0.28;
   const bassHeavyIn = (incomingAnalysis?.bassRatioAvg ?? 0.34) >= 0.28;
@@ -533,7 +533,8 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     // Candidate Strategy 5: Energy-Matched S-Curve Blend (when structure/energy is known even without identical tempo)
     if (hasReliableStructure) {
       const dur = Number(Math.min(maxSafeDur, genreHint === 'ambient_ballad' ? 4.8 : 4.2).toFixed(2));
-      const sc = buildScores(-0.01);
+      const sc = buildScores(0.08);
+      sc.totalScore = Math.max(0.64, sc.totalScore);
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, 'energy-blend'),
         strategy: 'energy-blend',
