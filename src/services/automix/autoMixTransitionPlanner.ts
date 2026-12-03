@@ -369,12 +369,18 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
   const bassHeavyOut = (outgoingAnalysis?.bassRatioAvg ?? 0.34) >= 0.28;
   const bassHeavyIn = (incomingAnalysis?.bassRatioAvg ?? 0.34) >= 0.28;
   const beatPeriodMs = outgoingAnalysis?.bpm ? Math.round((60 / outgoingAnalysis.bpm) * 750) : 375;
+  // Strictly honor the user's configured Mix Duration slider (e.g. 6s, 8s, 10s) across ALL modes
+  const userTargetDur = Math.max(1.5, Math.min(12, config.crossfadeFallbackSec || 6.0));
 
   for (const pair of bestPairs) {
-    const triggerSec = Number(
-      Math.max(currentTimeSec + 0.08, Math.min(effectiveTrackEnd - 0.85, pair.exitCue.timeSec)).toFixed(3)
-    );
-    const maxSafeDur = Math.max(0.9, effectiveTrackEnd - triggerSec - 0.25);
+    const rawTrigger = Math.max(currentTimeSec + 0.08, Math.min(effectiveTrackEnd - 0.85, pair.exitCue.timeSec));
+    // Ensure automatic mode leaves enough runway for the user's full chosen mix duration!
+    const desiredTrigger =
+      mode === 'automatic'
+        ? Math.min(rawTrigger, Math.max(currentTimeSec + 0.08, effectiveTrackEnd - userTargetDur - 0.3))
+        : rawTrigger;
+    const triggerSec = Number(desiredTrigger.toFixed(3));
+    const maxSafeDur = Math.max(0.9, effectiveTrackEnd - triggerSec - 0.2);
     const entrySec = Number(Math.max(0, pair.entryCue.timeSec).toFixed(3));
     const vocalRisk = pair.vocalOverlapRisk;
 
@@ -396,8 +402,7 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     const midScoopDb = vocalRisk >= 0.42 ? -6.0 : vocalRisk >= 0.28 ? -3.5 : -1.5;
 
     if (canBeatSync && (isForcedDjMode || (bassHeavyOut && bassHeavyIn && vocalRisk < 0.56)) && capabilities.dynamicEqCrossfade) {
-      const targetDur = isForcedDjMode ? 7.6 : genreHint === 'electronic_groove' ? 8.2 : 6.4;
-      const dur = Number(Math.max(2.2, Math.min(targetDur, maxSafeDur)).toFixed(2));
+      const dur = Number(Math.max(1.5, Math.min(userTargetDur, maxSafeDur)).toFixed(2));
       const sc = buildScores(isForcedDjMode ? 0.18 : genreHint === 'electronic_groove' ? 0.1 : 0.05);
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, 'bass-swap'),
@@ -489,8 +494,7 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
 
     // Candidate Strategy 2: Beat-Matched Blend (harmonic / melodic phrase overlap)
     if (canBeatSync && vocalRisk < 0.62) {
-      const targetDur = harmEval.score >= 0.85 ? 7.6 : 5.4;
-      const dur = Number(Math.max(2.0, Math.min(targetDur, maxSafeDur)).toFixed(2));
+      const dur = Number(Math.max(1.5, Math.min(userTargetDur, maxSafeDur)).toFixed(2));
       const sc = buildScores(harmEval.score >= 0.85 ? 0.08 : 0.03);
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, 'beat-blend'),
@@ -532,7 +536,8 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     // Candidate Strategy 3: Controlled Filter / Echo-Out (high vocal collision, large tempo gap, or forced DJ mode fallback)
     if (isForcedDjMode || vocalRisk >= 0.52 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 8 && hasReliableStructure)) {
       const useEcho = capabilities.scheduledGainAutomation && (isForcedDjMode || vocalRisk >= 0.55 || genreHint === 'hiphop_rhythm');
-      const dur = Number(Math.min(maxSafeDur, isForcedDjMode ? 4.2 : useEcho ? 2.1 : 2.6).toFixed(2));
+      const targetEchoDur = isForcedDjMode ? userTargetDur : vocalRisk >= 0.65 ? Math.min(userTargetDur, 3.2) : userTargetDur;
+      const dur = Number(Math.max(1.5, Math.min(maxSafeDur, targetEchoDur)).toFixed(2));
       const strategy: MixStrategy = useEcho ? 'short-echo' : 'filter-blend';
       const sc = buildScores(isForcedDjMode ? 0.14 : 0.02);
       if (isForcedDjMode) sc.totalScore = Math.max(0.76, sc.totalScore);
@@ -612,7 +617,7 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
 
     // Candidate Strategy 5: Energy-Matched S-Curve Blend (when structure/energy is known even without identical tempo)
     if (hasReliableStructure) {
-      const dur = Number(Math.min(maxSafeDur, genreHint === 'ambient_ballad' ? 4.8 : 4.2).toFixed(2));
+      const dur = Number(Math.max(1.5, Math.min(maxSafeDur, userTargetDur)).toFixed(2));
       const sc = buildScores(0.08);
       sc.totalScore = Math.max(0.64, sc.totalScore);
       candidatePlans.push({

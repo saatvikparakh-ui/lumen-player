@@ -16,6 +16,7 @@ import { Track } from '../../types/music';
 import { AudioEngine } from '../../services/audioEngine';
 import { SongRatingWidget } from './SongRatingWidget';
 import { MixNextButton } from '../common/MixNextButton';
+import { ArtistLinks } from '../common/ArtistLinks';
 
 interface Props {
   currentTrack: Track | null;
@@ -242,13 +243,13 @@ export const FloatingHomePlayer: React.FC<Props> = ({
             >
               {currentTrack.title}
             </h4>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <p 
-                onClick={() => onSelectArtist(currentTrack.artist)}
-                className="text-[10px] text-white/50 truncate cursor-pointer hover:text-white transition-colors"
-              >
-                {currentTrack.artist}
-              </p>
+            <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+              <ArtistLinks
+                artist={currentTrack.artist}
+                onSelectArtist={onSelectArtist}
+                className="text-[10px] text-white/55 truncate min-w-0"
+                linkClassName="hover:text-white hover:underline cursor-pointer transition-colors"
+              />
               <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-lumen-cyan/20 text-lumen-cyan border border-lumen-cyan/40 font-bold uppercase tracking-wider flex-shrink-0">
                 Hi-Fi
               </span>
@@ -341,13 +342,12 @@ export const FloatingHomePlayer: React.FC<Props> = ({
             {currentTrack.title}
           </h3>
           <div className="flex items-center justify-center gap-1.5 mt-0.5 max-w-full px-2">
-            <p 
-              onClick={() => onSelectArtist(currentTrack.artist)}
-              className="text-xs text-white/50 truncate hover:text-white hover:underline cursor-pointer" 
-              title={currentTrack.artist}
-            >
-              {currentTrack.artist}
-            </p>
+            <ArtistLinks
+              artist={currentTrack.artist}
+              onSelectArtist={onSelectArtist}
+              className="text-xs text-white/60 justify-center max-w-full"
+              linkClassName="hover:text-white hover:underline cursor-pointer transition-colors"
+            />
             <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-lumen-cyan/20 text-lumen-cyan border border-lumen-cyan/40 font-bold uppercase tracking-wider flex-shrink-0">
               Hi-Fi
             </span>

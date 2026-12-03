@@ -45,6 +45,14 @@ export interface LumenAudioPluginInterface {
     }>;
   }): Promise<void>;
   clearAppCache(): Promise<{ cleared: boolean; freedMb: number }>;
+  getNetworkAndTrafficStats(): Promise<{
+    networkType: 'wifi' | 'cellular' | 'ethernet' | 'offline' | 'unknown';
+    isMetered: boolean;
+    androidDataSaver: boolean;
+    downlinkKbps: number;
+    uidRxBytes: number;
+    uidTxBytes: number;
+  }>;
 
   // Lumen AutoMix Native Bridge Methods
   prepareAutoMixDeck(options: {

@@ -12,6 +12,7 @@ import {
 } from './audioDspAnalyzerLogic';
 import { AudioStreamBufferCache } from './audioStreamBufferCache';
 import { TrackAnalysisCache } from './trackAnalysisCache';
+import { enhanceAnalysisWithEssentiaWasm } from './essentiaMirAnalyzer';
 import type { TrackAnalysis } from './autoMixTypes';
 
 const MAX_CONCURRENT_ANALYSES = 2;
@@ -293,7 +294,7 @@ class AudioAnalyzerServiceClass {
                 outroSlice = extractDownsampledMonoSlice(decoded, outroStart, effectiveDur - outroStart, 11025);
               }
 
-              const analysis = buildFullTrackMultiWindowAnalysis({
+              const baseAnalysis = buildFullTrackMultiWindowAnalysis({
                 trackId: track.id,
                 introPcm: introSlice.pcm,
                 midGroovePcm: midSlice?.pcm,
@@ -303,6 +304,15 @@ class AudioAnalyzerServiceClass {
                 sampleRate: introSlice.sampleRate,
                 knownDurationSec: effectiveDur
               });
+
+              const essentiaTargetPcm = midSlice?.pcm && midSlice.pcm.length >= introSlice.sampleRate * 8
+                ? midSlice.pcm
+                : introSlice.pcm;
+              const analysis = await enhanceAnalysisWithEssentiaWasm(
+                essentiaTargetPcm,
+                introSlice.sampleRate,
+                baseAnalysis
+              );
 
               return TrackAnalysisCache.save(track, analysis);
             }

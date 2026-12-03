@@ -1,6 +1,8 @@
 import CryptoJS from 'crypto-js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { loadPersistedAudioSettings } from './audioSettingsStorage';
+import { LumenStreamingQualityManager } from './network/streamingQualityManager';
+import { LumenDataUsageMonitor } from './network/dataUsageMonitor';
 
 export interface DirectResolvedStream {
   streamUrl: string;
@@ -17,12 +19,13 @@ const BANNED_PATTERNS = /\b(slowed|reverb|nightcore|sped\s*up|speed\s*up|speedup
 function getPreferredStreamTier(): 'low' | 'balanced' | 'high' {
   const settings = loadPersistedAudioSettings();
   if (settings.isDataSaver) {
+    LumenDataUsageMonitor.setStreamBitrateKbps(96);
     return 'low';
   }
-  try {
-    const conn = (navigator as any)?.connection;
-    if (conn?.saveData === true) return 'low';
-  } catch (_) {}
+  const decision = LumenStreamingQualityManager.getDecision();
+  if (decision.resolvedTier) {
+    return decision.resolvedTier;
+  }
   if (settings.audioQuality === 'balanced') {
     return 'balanced';
   }

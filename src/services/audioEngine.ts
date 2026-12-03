@@ -2461,6 +2461,19 @@ export class AudioEngine {
     return this.queue;
   }
 
+  /**
+   * Synchronizes the active context queue order (e.g. Pass the Aux Jam shuffle)
+   * without restarting or interrupting the currently playing track.
+   */
+  static syncContextQueue(tracks: Track[], currentIndex = 0): void {
+    if (!Array.isArray(tracks) || tracks.length === 0) return;
+    this.queue = [...tracks];
+    const activeId = this.currentTrack?.id;
+    const foundIdx = activeId ? this.queue.findIndex((t) => t.id === activeId) : -1;
+    this.queueIndex = foundIdx >= 0 ? foundIdx : Math.max(0, Math.min(currentIndex, this.queue.length - 1));
+    this.notifyQueueChange();
+  }
+
   static getCurrentTrack(): Track | null {
     return this.currentTrack;
   }
@@ -3069,7 +3082,7 @@ export class AudioEngine {
             scheduledStartMs,
             actualStartMs,
             timingErrorMs: actualStartMs - scheduledStartMs,
-            bufferStatus: 'DJ AudioWorklet (<1ms PCM Lock)'
+            bufferStatus: session.engineLabel || 'DJ AudioWorklet (<1ms PCM Lock)'
           });
 
           // Click-free 35ms handoff from outgoing <audio> into the Worklet

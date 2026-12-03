@@ -1750,6 +1750,7 @@ export const App: React.FC = () => {
             setSelectedArtistName(null);
             setCurrentView('player');
           }}
+          onSelectArtist={(artist) => setSelectedArtistName(artist)}
           dominantColor={visualDominantColor}
           isNavVisible={
             isBottomNavVisible &&

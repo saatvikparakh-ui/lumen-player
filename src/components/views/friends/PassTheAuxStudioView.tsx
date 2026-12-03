@@ -36,6 +36,7 @@ import {
   AuxSettings 
 } from '../../../types/auxTypes';
 import { AuxService } from '../../../services/auxService';
+import { AudioEngine } from '../../../services/audioEngine';
 import { FirestoreService } from '../../../services/firestoreService';
 import { LikedService } from '../../../services/likedService';
 import { StreamingService } from '../../../services/streamingService';
@@ -133,6 +134,7 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
   const [duplicateWarning, setDuplicateWarning] = useState<Track | null>(null);
   const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const lastAppliedPlaybackSeqRef = useRef<number>(0);
 
   // Subscribe to real-time session updates
   useEffect(() => {
@@ -145,6 +147,58 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
 
     return () => unsub();
   }, [sessionId, session?.id, initialSession?.id]);
+
+  // Spotify Jam-style real-time Listen Together sync:
+  // When another participant presses Play, Pause, Shuffle, or picks a song, sync this device automatically!
+  useEffect(() => {
+    const ps = session?.playbackState;
+    if (!session || !ps) return;
+    if (ps.sequence <= lastAppliedPlaybackSeqRef.current) return;
+    lastAppliedPlaybackSeqRef.current = ps.sequence;
+
+    // Ignore our own broadcasts to avoid self-echo loops
+    if (currentUser?.uid && ps.actorUserId === currentUser.uid) return;
+
+    const orderedItems = [
+      ...session.queue.filter(q => q.status === 'playing'),
+      ...session.queue.filter(q => q.status === 'pending').sort((a, b) => a.position - b.position)
+    ];
+    const orderedTracks = orderedItems.map(q => q.track);
+
+    if (!ps.isPlaying) {
+      if (AudioEngine.isPlaying()) {
+        AudioEngine.pause();
+        showToast('Jam Sync: Paused by friend');
+      }
+      return;
+    }
+
+    const targetItem =
+      session.queue.find(q => q.id === ps.itemId) ||
+      orderedItems[0];
+    if (!targetItem) return;
+
+    const activeTrack = AudioEngine.getCurrentTrack();
+    const isSameTrack = activeTrack && activeTrack.id === targetItem.track.id;
+
+    if (!isSameTrack) {
+      AudioEngine.playTrack(targetItem.track, orderedTracks).catch(() => {});
+      const elapsedSec = Math.max(0, (Date.now() - ps.updatedAt) / 1000);
+      const targetPos = ps.positionSec + elapsedSec;
+      if (targetPos > 2.5 && targetPos < (targetItem.track.duration || 300) - 3) {
+        setTimeout(() => {
+          try { AudioEngine.seek(targetPos); } catch (_) {}
+        }, 650);
+      }
+      showToast(`Jam Sync: Playing "${targetItem.track.title}"`);
+    } else if (ps.shuffledAt) {
+      // Same track playing, queue was shuffled by friend -> refresh upcoming queue order smoothly
+      AudioEngine.syncContextQueue(orderedTracks, 0);
+      showToast('Jam Sync: Queue shuffled by friend');
+    } else if (!AudioEngine.isPlaying()) {
+      AudioEngine.resume();
+    }
+  }, [session?.playbackState?.sequence, session?.id, currentUser?.uid]);
 
   // Auto-resolve or create session if none provided or still null (instant zero-delay room entry)
   useEffect(() => {
@@ -265,8 +319,24 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
   const handlePlayQueueItem = async (item: AuxQueueItem) => {
     if (!session) return;
     WatchSoundService.playTick(1.0);
-    await AuxService.setCurrentItem(session, item.id);
-    onPlayTrack(item.track);
+    const res = await AuxService.setCurrentItem(session, item.id, currentUser?.uid, true, 0);
+    const nextSession = res.session || session;
+    if (res.session) {
+      if (res.session.playbackState?.sequence) {
+        lastAppliedPlaybackSeqRef.current = res.session.playbackState.sequence;
+      }
+      setSession(res.session);
+    }
+    const orderedTracks = [
+      item.track,
+      ...nextSession.queue
+        .filter(q => q.id !== item.id && q.status === 'pending')
+        .sort((a, b) => a.position - b.position)
+        .map(q => q.track)
+    ];
+    AudioEngine.playTrack(item.track, orderedTracks).catch(() => {
+      onPlayTrack(item.track);
+    });
   };
 
   const handleAddPlaylist = async (playlistId: string, playlistName: string, tracks: Track[]) => {
@@ -605,8 +675,18 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
                   WatchSoundService.playTick(1.15);
                   const res = await AuxService.shuffleQueue(session, currentUser);
                   if (res.success && res.session) {
+                    if (res.session.playbackState?.sequence) {
+                      lastAppliedPlaybackSeqRef.current = res.session.playbackState.sequence;
+                    }
                     setSession(res.session);
-                    showToast('Shuffled Shared Queue!');
+                    const orderedTracks = [
+                      ...res.session.queue.filter(q => q.status === 'playing'),
+                      ...res.session.queue.filter(q => q.status === 'pending').sort((a, b) => a.position - b.position)
+                    ].map(q => q.track);
+                    if (orderedTracks.length > 0) {
+                      AudioEngine.syncContextQueue(orderedTracks, 0);
+                    }
+                    showToast('Shuffled & synced Shared Queue!');
                   } else if (res.error) {
                     showToast(res.error);
                   }

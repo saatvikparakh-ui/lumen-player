@@ -593,3 +593,46 @@ test('DJ AudioWorklet selects loop-echo-out or bass-swap with dual-deck ramp whe
     `Expected dual-deck incoming start < 1.0, got ${plan.incomingTempoStartRatio}`
   );
 });
+
+test('AutoMix honors user-configured 8s mix duration across DJ, Intelligent, and Smooth modes', () => {
+  const sr = 22050;
+  const outA = buildTrackAnalysisFromPcm({
+    trackId: 'dur_a',
+    pcmMono: synthesizeDrumPulsePcm(122, 14, sr),
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+  const inB = buildTrackAnalysisFromPcm({
+    trackId: 'dur_b',
+    pcmMono: synthesizeDrumPulsePcm(122, 14, sr),
+    sampleRate: sr,
+    knownDurationSec: 180,
+    capability: 'full_pcm'
+  });
+
+  for (const style of ['smooth', 'dj', 'intelligent'] as const) {
+    const plan = planAutoMixTransition({
+      outgoingTrack: makeTrack('dur_a', 'Track A'),
+      incomingTrack: makeTrack('dur_b', 'Track B'),
+      outgoingAnalysis: outA,
+      incomingAnalysis: inB,
+      currentTimeSec: 170.0,
+      outgoingDurationSec: 180,
+      mode: 'automatic',
+      isShuffle: false,
+      config: {
+        style,
+        beatMatching: true,
+        tempoAdjustment: true,
+        maxTempoPercent: 10.0,
+        crossfadeFallbackSec: 8
+      },
+      capabilities: { ...DESKTOP_CAPS, djWorkletSupported: true }
+    });
+    assert.ok(
+      plan.durationSec >= 7.5 && plan.durationSec <= 8.5,
+      `Expected ~8.0s mix duration in ${style} mode, got ${plan.durationSec}s (strategy=${plan.strategy})`
+    );
+  }
+});

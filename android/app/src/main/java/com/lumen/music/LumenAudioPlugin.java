@@ -6,7 +6,12 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Process;
 import android.app.PictureInPictureParams;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.TrafficStats;
 import android.net.Uri;
 import android.util.Rational;
 import androidx.media3.common.MediaItem;
@@ -535,6 +540,65 @@ public class LumenAudioPlugin extends Plugin {
                 call.resolve(ret);
             }
         });
+    }
+
+    @PluginMethod
+    public void getNetworkAndTrafficStats(PluginCall call) {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        String networkType = "unknown";
+        boolean isMetered = false;
+        boolean androidDataSaver = false;
+        int downlinkKbps = -1;
+
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                isMetered = cm.isActiveNetworkMetered();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    androidDataSaver = cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED;
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Network active = cm.getActiveNetwork();
+                    NetworkCapabilities caps = active != null ? cm.getNetworkCapabilities(active) : null;
+                    if (caps == null) {
+                        networkType = "offline";
+                    } else {
+                        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                            networkType = "wifi";
+                        } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                            networkType = "cellular";
+                        } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                            networkType = "ethernet";
+                        } else {
+                            networkType = "unknown";
+                        }
+                        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+                            isMetered = true;
+                        }
+                        downlinkKbps = caps.getLinkDownstreamBandwidthKbps();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        long uidRxBytes = -1L;
+        long uidTxBytes = -1L;
+        try {
+            int uid = Process.myUid();
+            long rx = TrafficStats.getUidRxBytes(uid);
+            long tx = TrafficStats.getUidTxBytes(uid);
+            if (rx >= 0) uidRxBytes = rx;
+            if (tx >= 0) uidTxBytes = tx;
+        } catch (Exception ignored) {}
+
+        ret.put("networkType", networkType);
+        ret.put("isMetered", isMetered);
+        ret.put("androidDataSaver", androidDataSaver);
+        ret.put("downlinkKbps", downlinkKbps);
+        ret.put("uidRxBytes", uidRxBytes);
+        ret.put("uidTxBytes", uidTxBytes);
+        call.resolve(ret);
     }
 
     @PluginMethod

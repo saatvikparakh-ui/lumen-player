@@ -69,6 +69,16 @@ import {
   savePersonalServerConfig
 } from '../../services/offline/offlineDownloadProviders';
 import type { OfflineDownloadRecord, PersonalServerConfig } from '../../services/offline/offlineDownloadTypes';
+import {
+  LumenStreamingQualityManager,
+  type SmartDataPreferences,
+  type SmartQualityProfile,
+  type LumenNetworkState
+} from '../../services/network/streamingQualityManager';
+import {
+  LumenDataUsageMonitor,
+  type DataUsageSnapshot
+} from '../../services/network/dataUsageMonitor';
 
 interface Props {
   isOpen: boolean;
@@ -365,6 +375,58 @@ export const SettingsHubModal: React.FC<Props> = ({
   // Equalizer State (hydrated from persisted AudioEngine state)
   const [eqGains, setEqGains] = useState<number[]>(() => AudioEngine.getEQGains());
   const [activePreset, setActivePreset] = useState<EQPresetName>(() => AudioEngine.getEQPreset());
+
+  // Smart Data Saver & Network Usage State
+  const [smartDataPrefs, setSmartDataPrefs] = useState<SmartDataPreferences>(() =>
+    LumenStreamingQualityManager.getPreferences()
+  );
+  const [networkState, setNetworkState] = useState<LumenNetworkState>(() =>
+    LumenStreamingQualityManager.getNetworkState()
+  );
+  const [dataUsageSnap, setDataUsageSnap] = useState<DataUsageSnapshot>(() =>
+    LumenDataUsageMonitor.getSnapshot()
+  );
+  const [showNetworkInspector, setShowNetworkInspector] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    LumenStreamingQualityManager.refreshBrowserNetworkInfo();
+    void LumenStreamingQualityManager.refreshNativeAndroidStats();
+    const unsubNet = LumenStreamingQualityManager.subscribe(() => {
+      setSmartDataPrefs(LumenStreamingQualityManager.getPreferences());
+      setNetworkState(LumenStreamingQualityManager.getNetworkState());
+    });
+    const unsubUsage = LumenDataUsageMonitor.subscribe((snap) => {
+      setDataUsageSnap(snap);
+    });
+    return () => {
+      unsubNet();
+      unsubUsage();
+    };
+  }, [isOpen]);
+
+  const handleUpdateSmartDataPrefs = (patch: Partial<SmartDataPreferences>) => {
+    const updated = LumenStreamingQualityManager.updatePreferences(patch);
+    setSmartDataPrefs(updated);
+    if (typeof patch.mobileDataSaver === 'boolean') {
+      try {
+        (AudioEngine as any).setDataSaver?.(patch.mobileDataSaver);
+      } catch (_) {}
+    }
+    WatchSoundService.playTick(1.1);
+  };
+
+  const formatDataBytes = (bytes: number | null | undefined): string => {
+    if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
+      return 'Unavailable';
+    }
+    if (bytes < 1024) return `${Math.round(bytes)} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  };
+
+  const activeQualityDecision = LumenStreamingQualityManager.getDecision();
 
   // Taste Profile State
   const [prefs, setPrefs] = useState<UserPreferences>(() => PreferenceService.getPreferences());
@@ -1739,45 +1801,232 @@ export const SettingsHubModal: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* 5. Audio Streaming Quality */}
-                <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
-                  <h5 className="text-xs font-bold text-white">Streaming Quality</h5>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {/* 5. Smart Data Saver & Streaming Quality */}
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/[0.06] via-white/[0.03] to-cyan-500/[0.05] border border-emerald-400/20 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h5 className="text-xs font-bold text-white">Smart Data Saver &amp; Streaming Quality</h5>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[9.5px] font-mono font-bold uppercase">
+                          {networkState.type === 'cellular'
+                            ? 'Mobile Data'
+                            : networkState.type === 'wifi'
+                              ? 'Wi-Fi'
+                              : networkState.type === 'offline'
+                                ? 'Offline'
+                                : 'Connected'}
+                          {networkState.isMetered ? ' • Metered' : ''}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-lumen-cyan/15 border border-lumen-cyan/30 text-lumen-cyan text-[9.5px] font-mono font-bold">
+                          {activeQualityDecision.targetBitrateKbps} kbps
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-white/55 mt-1">
+                        {activeQualityDecision.reason}. Only genuine provider-supported bitrates (96 / 160 / 320 kbps AAC) are selected.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Master Mobile Data Saver Toggle */}
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>Mobile Data Saver</span>
+                        {networkState.androidDataSaver && (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                            OS DATA SAVER ON
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10.5px] text-white/50 mt-0.5">
+                        Uses lowest permitted bitrate (96 kbps), caps artwork at 250px, and pauses speculative preloading
+                      </p>
+                    </div>
                     <button
-                      onClick={() => handleSelectAudioQuality('opus')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        audioQuality === 'opus'
-                          ? 'border-lumen-cyan bg-lumen-cyan/10 text-white shadow-lg'
-                          : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
+                      type="button"
+                      onClick={() => handleUpdateSmartDataPrefs({ mobileDataSaver: !smartDataPrefs.mobileDataSaver })}
+                      className={`w-11 h-6 rounded-full transition-colors relative flex items-center px-1 shrink-0 cursor-pointer ${
+                        smartDataPrefs.mobileDataSaver ? 'bg-emerald-400' : 'bg-white/15'
                       }`}
                     >
-                      <div className="font-bold text-xs">Opus 48kHz Hi-Fi</div>
-                      <div className="text-[10px] text-white/50 mt-0.5">Studio Dynamic Range (Recommended)</div>
+                      <div
+                        className={`w-4 h-4 rounded-full bg-black shadow-md transition-transform ${
+                          smartDataPrefs.mobileDataSaver ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Wi-Fi vs Mobile Data Quality Selectors */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                      <div className="text-[11px] font-bold text-white/90">Wi-Fi Streaming Quality</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([
+                          { id: 'automatic', label: 'Auto' },
+                          { id: 'data_saver', label: 'Saver (96k)' },
+                          { id: 'normal', label: 'Normal (96k)' },
+                          { id: 'high', label: 'High (160k)' },
+                          { id: 'very_high', label: 'Very High (320k)' }
+                        ] as Array<{ id: SmartQualityProfile; label: string }>).map((opt) => (
+                          <button
+                            key={`wifi_${opt.id}`}
+                            type="button"
+                            onClick={() => handleUpdateSmartDataPrefs({ wifiQuality: opt.id })}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                              smartDataPrefs.wifiQuality === opt.id
+                                ? 'bg-lumen-cyan/20 border-lumen-cyan text-lumen-cyan'
+                                : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                      <div className="text-[11px] font-bold text-white/90">Mobile Data Quality</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([
+                          { id: 'automatic', label: 'Auto' },
+                          { id: 'data_saver', label: 'Saver (96k)' },
+                          { id: 'normal', label: 'Normal (96k)' },
+                          { id: 'high', label: 'High (160k)' },
+                          { id: 'very_high', label: 'Very High (320k)' }
+                        ] as Array<{ id: SmartQualityProfile; label: string }>).map((opt) => (
+                          <button
+                            key={`cell_${opt.id}`}
+                            type="button"
+                            onClick={() => handleUpdateSmartDataPrefs({ cellularQuality: opt.id })}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                              smartDataPrefs.cellularQuality === opt.id
+                                ? 'bg-emerald-400/20 border-emerald-400 text-emerald-300'
+                                : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Secondary Data Controls */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSmartDataPrefs({ downloadOverCellular: !smartDataPrefs.downloadOverCellular })}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-left cursor-pointer hover:bg-white/[0.06]"
+                    >
+                      <div className="pr-2">
+                        <div className="text-[11px] font-bold text-white">Download Over Mobile Data</div>
+                        <div className="text-[9.5px] text-white/45">
+                          {smartDataPrefs.downloadOverCellular ? 'Offline downloads allowed on cellular' : 'Wi-Fi only (Recommended)'}
+                        </div>
+                      </div>
+                      <div className={`w-9 h-5 rounded-full px-0.5 flex items-center shrink-0 transition-colors ${smartDataPrefs.downloadOverCellular ? 'bg-amber-400' : 'bg-white/15'}`}>
+                        <div className={`w-4 h-4 rounded-full bg-black transition-transform ${smartDataPrefs.downloadOverCellular ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
                     </button>
 
                     <button
-                      onClick={() => handleSelectAudioQuality('lossless')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        audioQuality === 'lossless'
-                          ? 'border-lumen-cyan bg-lumen-cyan/10 text-white shadow-lg'
-                          : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
-                      }`}
+                      type="button"
+                      onClick={() => handleUpdateSmartDataPrefs({ artworkDataSaving: !smartDataPrefs.artworkDataSaving })}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-left cursor-pointer hover:bg-white/[0.06]"
                     >
-                      <div className="font-bold text-xs">320kbps Studio</div>
-                      <div className="text-[10px] text-white/50 mt-0.5">High Bitrate Audio</div>
+                      <div className="pr-2">
+                        <div className="text-[11px] font-bold text-white">Artwork Data Saving</div>
+                        <div className="text-[9.5px] text-white/45">Serve compact covers (150–250px max)</div>
+                      </div>
+                      <div className={`w-9 h-5 rounded-full px-0.5 flex items-center shrink-0 transition-colors ${smartDataPrefs.artworkDataSaving ? 'bg-lumen-cyan' : 'bg-white/15'}`}>
+                        <div className={`w-4 h-4 rounded-full bg-black transition-transform ${smartDataPrefs.artworkDataSaving ? 'translate-x-4' : 'translate-x-0'}`} />
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Live Data Usage Overview */}
+                  <div className="p-3 rounded-xl bg-black/35 border border-white/10 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-white">Session Data Usage (Observed)</span>
+                      <button
+                        type="button"
+                        onClick={() => LumenDataUsageMonitor.resetSessionCounters()}
+                        className="text-[10px] font-mono text-white/55 hover:text-lumen-cyan flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px]">
+                      <div className="p-2 rounded-lg bg-white/[0.03] border border-white/5">
+                        <div className="text-white/45 text-[9.5px]">Audio</div>
+                        <div className="font-mono font-bold text-white">{formatDataBytes(dataUsageSnap.audioBytes)}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white/[0.03] border border-white/5">
+                        <div className="text-white/45 text-[9.5px]">Artwork</div>
+                        <div className="font-mono font-bold text-white">{formatDataBytes(dataUsageSnap.artworkBytes)}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white/[0.03] border border-white/5">
+                        <div className="text-white/45 text-[9.5px]">Catalog / API</div>
+                        <div className="font-mono font-bold text-white">{formatDataBytes(dataUsageSnap.catalogBytes + dataUsageSnap.socialBytes)}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white/[0.03] border border-white/5">
+                        <div className="text-white/45 text-[9.5px]">Est. Rate</div>
+                        <div className="font-mono font-bold text-lumen-cyan">
+                          {dataUsageSnap.estimatedMbPerHour !== null ? `${dataUsageSnap.estimatedMbPerHour} MB/hr` : '—'}
+                        </div>
+                      </div>
+                    </div>
+                    {dataUsageSnap.osUidRxBytes !== null && (
+                      <div className="text-[10px] font-mono text-white/55 flex items-center justify-between pt-1 border-t border-white/5">
+                        <span>Android OS UID Rx: {formatDataBytes(dataUsageSnap.osUidRxBytes)}</span>
+                        <span>Tx: {formatDataBytes(dataUsageSnap.osUidTxBytes)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Collapsible DEV NETWORK INSPECTOR */}
+                  <div className="pt-1 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setShowNetworkInspector((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-[10.5px] font-mono text-white/55 hover:text-lumen-cyan transition-colors cursor-pointer py-1"
+                    >
+                      <span>DEV NETWORK INSPECTOR ({dataUsageSnap.requestCount} REQ • {dataUsageSnap.cacheHits} CACHE HITS)</span>
+                      <span>{showNetworkInspector ? 'Hide ▲' : 'Inspect ▼'}</span>
                     </button>
 
-                    <button
-                      onClick={() => handleSelectAudioQuality('balanced')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        audioQuality === 'balanced'
-                          ? 'border-lumen-cyan bg-lumen-cyan/10 text-white shadow-lg'
-                          : 'border-white/10 bg-white/5 text-white/60 hover:text-white'
-                      }`}
-                    >
-                      <div className="font-bold text-xs">Balanced 160kbps</div>
-                      <div className="text-[10px] text-white/50 mt-0.5">Data-Saving Profile</div>
-                    </button>
+                    {showNetworkInspector && (
+                      <div className="mt-2 p-3 rounded-xl bg-black/55 border border-white/10 space-y-2.5 text-[10px] font-mono">
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-white/70">
+                          <span>Network: {dataUsageSnap.networkType} ({dataUsageSnap.isMetered ? 'metered' : 'unmetered'})</span>
+                          <span>OS Saver: {dataUsageSnap.androidDataSaver ? 'YES' : 'NO'}</span>
+                          <span>Tier: {activeQualityDecision.resolvedTier} ({activeQualityDecision.targetBitrateKbps} kbps)</span>
+                          <span>Artwork Cap: {activeQualityDecision.artworkMaxPx}px</span>
+                          <span>Preload: {activeQualityDecision.allowSpeculativePreload ? 'Allowed' : 'Paused'}</span>
+                          <span>Cache Hits / Misses: {dataUsageSnap.cacheHits} / {dataUsageSnap.cacheMisses}</span>
+                          <span>Duplicates Avoided: {dataUsageSnap.duplicateRequestsAvoided}</span>
+                          <span>Rebuffer Events: {dataUsageSnap.rebufferEvents}</span>
+                        </div>
+                        <div className="border-t border-white/10 pt-2 space-y-1 max-h-44 overflow-y-auto">
+                          {dataUsageSnap.recentRequests.length === 0 ? (
+                            <div className="text-white/40 text-center py-1">No network transfers observed in this session yet.</div>
+                          ) : (
+                            dataUsageSnap.recentRequests.slice(0, 8).map((req) => (
+                              <div key={req.id} className="flex items-center justify-between gap-2 text-white/75">
+                                <span className="truncate">
+                                  <span className="text-lumen-cyan uppercase">[{req.category}]</span> {req.label}
+                                </span>
+                                <span className="shrink-0 text-white/55">
+                                  {req.cached ? 'CACHE' : formatDataBytes(req.bytes)}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

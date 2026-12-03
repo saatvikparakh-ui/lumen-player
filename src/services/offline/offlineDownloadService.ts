@@ -7,6 +7,7 @@ import {
 } from './offlineDownloadTypes.ts';
 import { resolveAuthorizedOfflineSource } from './offlineDownloadProviders.ts';
 import { DefaultOfflineVaultDriver, type OfflineVaultDriver } from './offlineVaultStorage.ts';
+import { LumenStreamingQualityManager } from '../network/streamingQualityManager.ts';
 
 const INDEX_STORAGE_KEY = 'lumen_offline_vault_index_v1';
 
@@ -281,6 +282,44 @@ export class OfflineDownloadManager {
         ok: true,
         record: existing,
         message: `"${track.title}" is already saved offline`
+      };
+    }
+
+    // Respect Wi-Fi-only download preference: queue until Wi-Fi instead of burning cellular data
+    const netPerm = LumenStreamingQualityManager.canDownloadOfflineNow();
+    if (!netPerm.allowed) {
+      const acc = this.activeAccountId;
+      const recId = buildOfflineRecordId(acc, track.id, 'high');
+      const queuedRec: OfflineDownloadRecord = {
+        id: recId,
+        accountId: acc,
+        trackId: track.id,
+        recordingKey: buildOfflineRecordingKey(track),
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        artworkUrl: track.artworkUrl ?? null,
+        durationSec: track.actualMediaDuration || track.duration || 0,
+        providerId: 'personal-subsonic',
+        sourceMediaId: track.id,
+        format: 'audio/mpeg',
+        qualityLabel: 'Queued for Wi-Fi',
+        state: 'queued',
+        bytesDownloaded: 0,
+        totalBytes: 0,
+        relativeFilePath: `${acc.replace(/[^a-zA-Z0-9_-]/g, '_')}/${recId}.lmn`,
+        errorMessage: netPerm.reason || 'Waiting for Wi-Fi',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        completedAt: null
+      };
+      this.records.set(recId, queuedRec);
+      this.persistIndex();
+      this.notify();
+      return {
+        ok: false,
+        record: queuedRec,
+        message: netPerm.reason || 'Download queued until Wi-Fi is available'
       };
     }
 

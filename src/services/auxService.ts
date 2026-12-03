@@ -153,26 +153,62 @@ export class AuxService {
   }
 
   /**
+   * Compacts a Track to lean, Firestore-safe fields (zero undefined values, tiny Realtime payload)
+   * so adding 50-track playlists never fails Firestore validation or Supabase Realtime broadcast limits.
+   */
+  public static compactTrackForAux(track: Track): Track {
+    return {
+      id: String(track.id || `trk_${Date.now()}`),
+      path: String(track.path || ''),
+      filename: String(track.filename || ''),
+      title: String(track.title || 'Unknown Title'),
+      artist: String(track.artist || 'Unknown Artist'),
+      album: String(track.album || ''),
+      duration: Number(track.duration) || 0,
+      artworkUrl: track.artworkUrl ? String(track.artworkUrl) : null,
+      hasArtwork: Boolean(track.artworkUrl),
+      streamUrl: track.streamUrl ? String(track.streamUrl) : '',
+      addedAt: Number(track.addedAt) || Date.now()
+    };
+  }
+
+  /**
+   * Recursively strips all `undefined` values so Firestore `setDoc` NEVER rejects an AuxSession update.
+   */
+  public static sanitizeSessionForCloud(session: AuxSession): AuxSession {
+    const compacted: AuxSession = {
+      ...session,
+      queue: (session.queue || []).map((q) => ({
+        ...q,
+        track: this.compactTrackForAux(q.track)
+      }))
+    };
+    return JSON.parse(JSON.stringify(compacted)) as AuxSession;
+  }
+
+  /**
    * Sync session state to Supabase Realtime (<30ms) with Firestore fallback
    */
   public static async syncToCloud(session: AuxSession): Promise<void> {
+    const cleanSession = this.sanitizeSessionForCloud(session);
+
     // 1. Instant sub-30ms Supabase Realtime broadcast (reuses persistent joined channel — never drops updates!)
     try {
-      SupabaseService.broadcastToChannel(`aux:${session.id}`, 'aux:session_update', session).catch(() => {});
-      SupabaseService.broadcastToChannel('lumen:social', 'aux:session_update', session).catch(() => {});
+      SupabaseService.broadcastToChannel(`aux:${cleanSession.id}`, 'aux:session_update', cleanSession).catch(() => {});
+      SupabaseService.broadcastToChannel('lumen:social', 'aux:session_update', cleanSession).catch(() => {});
     } catch (_) {}
 
-    // 2. Firestore fallback
+    // 2. Firestore fallback (strictly undefined-free so 50-track playlists ALWAYS persist!)
     try {
       const db = (FirestoreService as any).getDb?.();
       if (!db) return;
-      const roomRef = doc(db, 'shares', `aux_room_${session.id}`);
+      const roomRef = doc(db, 'shares', `aux_room_${cleanSession.id}`);
       await setDoc(roomRef, {
-        id: `aux_room_${session.id}`,
+        id: `aux_room_${cleanSession.id}`,
         type: 'aux_room',
-        sessionId: session.id,
-        session,
-        updatedAt: session.updatedAt
+        sessionId: cleanSession.id,
+        session: cleanSession,
+        updatedAt: cleanSession.updatedAt
       }, { merge: true });
     } catch (err) {
       console.warn('[AuxService] Cloud sync error (safely retained locally):', err);
@@ -466,11 +502,7 @@ export class AuxService {
       newItems.push({
         id: queueItemId,
         sessionId: session.id,
-        track: {
-          ...track,
-          provider: (track as any).provider || 'saavn',
-          providerTrackId: (track as any).providerTrackId || track.id
-        } as any as Track,
+        track: this.compactTrackForAux(track),
         addedByUserId: user.uid,
         addedByUsername: user.username || user.displayName || 'listener',
         addedByDisplayName: user.displayName || user.username || 'Listener',
@@ -659,9 +691,19 @@ export class AuxService {
     const played = session.queue.filter(q => q.status === 'played');
 
     const now = Date.now();
+    const prevSeq = session.playbackState?.sequence || 0;
     const updatedSession: AuxSession = {
       ...session,
       queue: [...playing, ...shuffledPending, ...played],
+      playbackState: {
+        itemId: session.playbackState?.itemId || session.currentQueueItemId || shuffledPending[0]?.id || null,
+        isPlaying: session.playbackState?.isPlaying ?? Boolean(playing.length > 0),
+        positionSec: session.playbackState?.positionSec ?? 0,
+        updatedAt: now,
+        actorUserId: user.uid,
+        sequence: prevSeq + 1,
+        shuffledAt: now
+      },
       updatedAt: now,
       version: session.version + 1
     };
@@ -713,11 +755,14 @@ export class AuxService {
 
 
   /**
-   * Select a track to play now in the room
+   * Select a track to play now in the room and broadcast Spotify Jam-style playback state
    */
   public static async setCurrentItem(
     session: AuxSession,
-    queueItemId: string
+    queueItemId: string,
+    actorUserId?: string,
+    isPlaying = true,
+    positionSec = 0
   ): Promise<{ success: boolean; session?: AuxSession }> {
     const now = Date.now();
     const updatedQueue = session.queue.map(q => {
@@ -730,10 +775,20 @@ export class AuxService {
       return q;
     });
 
+    const prevSeq = session.playbackState?.sequence || 0;
     const updatedSession: AuxSession = {
       ...session,
       queue: updatedQueue,
       currentQueueItemId: queueItemId,
+      playbackState: {
+        itemId: queueItemId,
+        isPlaying,
+        positionSec: Math.max(0, positionSec),
+        updatedAt: now,
+        actorUserId: actorUserId || session.hostUserId,
+        sequence: prevSeq + 1,
+        shuffledAt: session.playbackState?.shuffledAt
+      },
       updatedAt: now,
       version: session.version + 1
     };
@@ -743,6 +798,41 @@ export class AuxService {
     } catch (_) {}
 
     this.syncToCloud(updatedSession).catch(err => console.warn('[AuxService] Cloud sync notice:', err));
+    return { success: true, session: updatedSession };
+  }
+
+  /**
+   * Broadcast Play / Pause / Seek state for Spotify Jam-style synchronized listening
+   */
+  public static async syncPlaybackState(
+    session: AuxSession,
+    actorUserId: string,
+    patch: { itemId?: string | null; isPlaying: boolean; positionSec?: number }
+  ): Promise<{ success: boolean; session?: AuxSession }> {
+    const now = Date.now();
+    const prevSeq = session.playbackState?.sequence || 0;
+    const itemId = patch.itemId !== undefined ? patch.itemId : session.currentQueueItemId;
+    const updatedSession: AuxSession = {
+      ...session,
+      currentQueueItemId: itemId ?? session.currentQueueItemId,
+      playbackState: {
+        itemId: itemId ?? null,
+        isPlaying: patch.isPlaying,
+        positionSec: Math.max(0, patch.positionSec ?? 0),
+        updatedAt: now,
+        actorUserId,
+        sequence: prevSeq + 1,
+        shuffledAt: session.playbackState?.shuffledAt
+      },
+      updatedAt: now,
+      version: session.version + 1
+    };
+
+    try {
+      localStorage.setItem(`${this.ACTIVE_ROOM_KEY}_${session.id}`, JSON.stringify(updatedSession));
+    } catch (_) {}
+
+    this.syncToCloud(updatedSession).catch(() => {});
     return { success: true, session: updatedSession };
   }
 

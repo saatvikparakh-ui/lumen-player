@@ -7,12 +7,14 @@ import { WatchSoundService } from '../../services/watchSoundService';
 import { RatingAndStatsService } from '../../services/ratingAndStatsService';
 import { MixNextButton } from '../common/MixNextButton';
 import { MixNextStatusHud } from '../common/MixNextStatusHud';
+import { ArtistLinks } from '../common/ArtistLinks';
 
 interface Props {
   currentTrack: Track | null;
   isPlaying: boolean;
   onTogglePlay: () => void;
   onOpenPlayer: () => void;
+  onSelectArtist?: (artist: string) => void;
   dominantColor: string;
   isNavVisible?: boolean;
 }
@@ -22,6 +24,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
   isPlaying,
   onTogglePlay,
   onOpenPlayer,
+  onSelectArtist,
   dominantColor,
   isNavVisible = true
 }) => {
@@ -315,9 +318,18 @@ export const MobileMiniPlayer: React.FC<Props> = ({
               </span>
             )}
           </div>
-          <p className="text-[10.5px] text-white/60 truncate font-medium mt-0.5">
-            {currentTrack.artist}
-          </p>
+          <div className="text-[10.5px] text-white/60 truncate font-medium mt-0.5">
+            {onSelectArtist ? (
+              <ArtistLinks
+                artist={currentTrack.artist}
+                onSelectArtist={onSelectArtist}
+                className="truncate max-w-full"
+                linkClassName="hover:text-white hover:underline cursor-pointer transition-colors"
+              />
+            ) : (
+              currentTrack.artist
+            )}
+          </div>
         </div>
 
         {/* Right: Controls (Rate, Mix Next, Play/Pause, SkipForward) */}

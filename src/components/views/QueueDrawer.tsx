@@ -17,12 +17,15 @@ import {
   ArrowDown,
   ListStart,
   ThumbsDown,
-  Infinity as InfinityIcon
+  Infinity as InfinityIcon,
+  Search,
+  Loader2
 } from 'lucide-react';
 import { Track } from '../../types/music';
 import { AudioEngine } from '../../services/audioEngine';
 import { AutoplayQueueItem } from '../../services/autoplayEngine';
 import { StreamingService } from '../../services/streamingService';
+import { ArtistService } from '../../services/artistService';
 import { WatchSoundService } from '../../services/watchSoundService';
 import { CoverImage } from '../common/CoverImage';
 
@@ -62,7 +65,13 @@ export const QueueDrawer: React.FC<Props> = ({
   const [suggestedPool, setSuggestedPool] = useState<Track[]>([]);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [addedTracks, setAddedTracks] = useState<Set<string>>(new Set());
+  const [carouselSearchOpen, setCarouselSearchOpen] = useState(false);
+  const [carouselSearchQuery, setCarouselSearchQuery] = useState('');
+  const [carouselSearchResults, setCarouselSearchResults] = useState<Track[]>([]);
+  const [isCarouselSearching, setIsCarouselSearching] = useState(false);
   const carouselContainerRef = useRef<HTMLDivElement | null>(null);
+  const carouselSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const carouselSearchAbortRef = useRef<AbortController | null>(null);
 
   // Refresh queue lists
   const refreshQueues = () => {
@@ -113,6 +122,9 @@ export const QueueDrawer: React.FC<Props> = ({
       });
     } else {
       setViewMode('queue');
+      setCarouselSearchOpen(false);
+      setCarouselSearchQuery('');
+      setCarouselSearchResults([]);
     }
     const unsub = AudioEngine.onQueueChange(() => {
       refreshQueues();
@@ -120,7 +132,58 @@ export const QueueDrawer: React.FC<Props> = ({
     return unsub;
   }, [isOpen, currentTrack]);
 
+  // Carousel inline search powered by the exact same ArtistService progressive search & ranking engine
+  useEffect(() => {
+    const trimmed = carouselSearchQuery.trim();
+    if (!trimmed) {
+      setCarouselSearchResults([]);
+      setIsCarouselSearching(false);
+      return;
+    }
+
+    const instant = ArtistService.searchInstantLocal(trimmed);
+    if (instant.tracks.length > 0) {
+      setCarouselSearchResults(instant.tracks.slice(0, 30));
+      setActiveCardIndex(0);
+    }
+
+    if (carouselSearchAbortRef.current) {
+      carouselSearchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    carouselSearchAbortRef.current = controller;
+
+    setIsCarouselSearching(true);
+    const timer = setTimeout(() => {
+      ArtistService.searchProgressive(
+        trimmed,
+        (partial, isFinal) => {
+          if (controller.signal.aborted) return;
+          if (partial.tracks.length > 0) {
+            setCarouselSearchResults(partial.tracks.slice(0, 30));
+            setActiveCardIndex((prev) => (prev >= partial.tracks.length ? 0 : prev));
+          } else if (isFinal) {
+            setCarouselSearchResults([]);
+            setActiveCardIndex(0);
+          }
+          if (isFinal) setIsCarouselSearching(false);
+        },
+        controller.signal
+      ).catch(() => {
+        if (!controller.signal.aborted) setIsCarouselSearching(false);
+      });
+    }, 85);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [carouselSearchQuery]);
+
   if (!isOpen) return null;
+
+  const isSearchingMode = carouselSearchQuery.trim().length > 0;
+  const activePool = isSearchingMode ? carouselSearchResults : suggestedPool;
 
   const totalUpcoming = priorityQueue.length + upcomingContext.length;
 
@@ -159,7 +222,7 @@ export const QueueDrawer: React.FC<Props> = ({
 
   // Scroll carousel with mechanical watch crown sound effect
   const handleScrollToCard = (newIndex: number) => {
-    if (newIndex < 0 || newIndex >= suggestedPool.length) return;
+    if (newIndex < 0 || newIndex >= activePool.length) return;
     if (newIndex !== activeCardIndex) {
       WatchSoundService.playTick(1.0);
       setActiveCardIndex(newIndex);
@@ -169,7 +232,7 @@ export const QueueDrawer: React.FC<Props> = ({
   const handleWheelCarousel = (e: React.WheelEvent) => {
     if (Math.abs(e.deltaX) > 10 || Math.abs(e.deltaY) > 10) {
       const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY;
-      if (delta > 0 && activeCardIndex < suggestedPool.length - 1) {
+      if (delta > 0 && activeCardIndex < activePool.length - 1) {
         handleScrollToCard(activeCardIndex + 1);
       } else if (delta < 0 && activeCardIndex > 0) {
         handleScrollToCard(activeCardIndex - 1);
@@ -246,13 +309,54 @@ export const QueueDrawer: React.FC<Props> = ({
             onWheel={handleWheelCarousel}
             className="flex-1 flex flex-col items-center justify-between p-6 relative z-10 overflow-hidden"
           >
-            {/* Top Carousel Counter */}
-            <div className="flex items-center justify-between w-full text-xs font-mono text-white/50 px-2">
-              <span className="flex items-center gap-1.5 text-lumen-cyan">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Recommended Curations</span>
-              </span>
-              <span>{activeCardIndex + 1} / {suggestedPool.length}</span>
+            {/* Top Carousel Counter + Inline Search Bar */}
+            <div className="w-full space-y-2.5">
+              <div className="flex items-center justify-between w-full text-xs font-mono text-white/50 px-2">
+                <span className="flex items-center gap-1.5 text-lumen-cyan">
+                  {isSearchingMode ? (
+                    <Search className="w-3.5 h-3.5" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSearchingMode ? 'Search Results' : 'Recommended Curations'}</span>
+                </span>
+                <span>
+                  {activePool.length > 0 ? `${Math.min(activeCardIndex + 1, activePool.length)} / ${activePool.length}` : '0 / 0'}
+                </span>
+              </div>
+
+              {carouselSearchOpen && (
+                <div className="relative flex items-center w-full">
+                  <Search className="w-3.5 h-3.5 text-lumen-cyan absolute left-3.5 pointer-events-none" />
+                  <input
+                    ref={carouselSearchInputRef}
+                    type="text"
+                    value={carouselSearchQuery}
+                    onChange={(e) => {
+                      setCarouselSearchQuery(e.target.value);
+                      setActiveCardIndex(0);
+                    }}
+                    placeholder="Search song, artist, or song by artist..."
+                    className="w-full pl-9 pr-9 py-2.5 rounded-2xl bg-white/[0.08] border border-white/20 text-xs text-white placeholder-white/40 focus:outline-none focus:border-lumen-cyan/70 backdrop-blur-xl transition-colors"
+                  />
+                  {isCarouselSearching ? (
+                    <Loader2 className="w-3.5 h-3.5 text-lumen-cyan animate-spin absolute right-3" />
+                  ) : carouselSearchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCarouselSearchQuery('');
+                        setActiveCardIndex(0);
+                        carouselSearchInputRef.current?.focus();
+                      }}
+                      className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white/70 absolute right-2.5 cursor-pointer"
+                      title="Clear search"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             {/* 3D Liquid Glass Cover Flow Reel */}
@@ -260,10 +364,10 @@ export const QueueDrawer: React.FC<Props> = ({
               ref={carouselContainerRef}
               className="w-full flex-1 flex items-center justify-center relative perspective-[1000px] my-4"
             >
-              {suggestedPool.length > 0 ? (
+              {activePool.length > 0 ? (
                 <div className="relative w-64 h-80 flex items-center justify-center">
                   {/* Surrounding ghost cards for 3D depth */}
-                  {suggestedPool.map((track, idx) => {
+                  {activePool.map((track, idx) => {
                     const offset = idx - activeCardIndex;
                     if (Math.abs(offset) > 2) return null;
 
@@ -304,7 +408,13 @@ export const QueueDrawer: React.FC<Props> = ({
                         </div>
 
                         <span className="text-[9px] font-mono tracking-wider uppercase px-2 py-0.5 rounded-full bg-lumen-cyan/15 text-lumen-cyan border border-lumen-cyan/30 mb-1 max-w-[90%] truncate">
-                          {currentTrack?.artist ? `Kindred to ${currentTrack.artist}` : 'Taste Engine Match'}
+                          {isSearchingMode
+                            ? idx === 0
+                              ? 'Top Search Match'
+                              : `Result #${idx + 1}`
+                            : currentTrack?.artist
+                              ? `Kindred to ${currentTrack.artist}`
+                              : 'Taste Engine Match'}
                         </span>
 
                         <h4 className="text-sm font-bold text-white tracking-tight truncate w-full px-1" title={track.title}>
@@ -349,31 +459,62 @@ export const QueueDrawer: React.FC<Props> = ({
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center text-white/40">
-                  <Disc3 className="w-8 h-8 animate-spin text-lumen-cyan mb-2" />
-                  <span className="text-xs font-mono">Loading recommendations...</span>
+                  {isSearchingMode && !isCarouselSearching ? (
+                    <>
+                      <Search className="w-7 h-7 text-white/30 mb-2" />
+                      <span className="text-xs font-mono">No matching songs found</span>
+                    </>
+                  ) : (
+                    <>
+                      <Disc3 className="w-8 h-8 animate-spin text-lumen-cyan mb-2" />
+                      <span className="text-xs font-mono">
+                        {isSearchingMode ? 'Searching songs...' : 'Loading recommendations...'}
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Stepper controls & Tactile Hint */}
-            <div className="w-full flex items-center justify-between pt-2 border-t border-white/10">
+            {/* Stepper controls with Search button centered between Prev and Next */}
+            <div className="w-full flex items-center justify-between gap-2 pt-2 border-t border-white/10">
               <button
                 onClick={() => handleScrollToCard(activeCardIndex - 1)}
                 disabled={activeCardIndex <= 0}
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-30 transition-all flex items-center gap-1 text-xs font-mono"
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-30 transition-all flex items-center gap-1 text-xs font-mono cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span className="hidden sm:inline">Prev</span>
               </button>
 
-              <span className="text-[11px] font-mono text-white/50 text-center font-bold">
-                {activeCardIndex + 1} of {suggestedPool.length}
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextOpen = !carouselSearchOpen;
+                  setCarouselSearchOpen(nextOpen);
+                  WatchSoundService.playTick(1.1);
+                  if (nextOpen) {
+                    setTimeout(() => carouselSearchInputRef.current?.focus(), 60);
+                  } else {
+                    setCarouselSearchQuery('');
+                    setActiveCardIndex(0);
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-full border transition-all flex items-center gap-1.5 text-xs font-bold cursor-pointer active:scale-95 ${
+                  carouselSearchOpen
+                    ? 'bg-lumen-cyan text-black border-lumen-cyan shadow-[0_0_18px_rgba(6,182,212,0.45)]'
+                    : 'bg-white/10 hover:bg-white/20 text-white border-white/15'
+                }`}
+                title="Search songs to add to queue"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Search</span>
+              </button>
 
               <button
                 onClick={() => handleScrollToCard(activeCardIndex + 1)}
-                disabled={activeCardIndex >= suggestedPool.length - 1}
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-30 transition-all flex items-center gap-1 text-xs font-mono"
+                disabled={activeCardIndex >= activePool.length - 1}
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white disabled:opacity-30 transition-all flex items-center gap-1 text-xs font-mono cursor-pointer"
               >
                 <span className="hidden sm:inline">Next</span>
                 <ChevronRight className="w-4 h-4" />

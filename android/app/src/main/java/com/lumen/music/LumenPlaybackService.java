@@ -54,6 +54,7 @@ public class LumenPlaybackService extends MediaSessionService {
     private Player.Listener primaryPlayerListener;
     private AudioAttributes musicAudioAttributes;
     private LumenAutoMixCoordinator autoMixCoordinator;
+    private LumenDjAudioProcessor primaryDjProcessor = new LumenDjAudioProcessor();
     private float masterUserVolume = 1.0f;
     private MediaSession mediaSession;
     private PendingIntent sessionActivityPendingIntent;
@@ -378,7 +379,7 @@ public class LumenPlaybackService extends MediaSessionService {
                 return new DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setAudioProcessors(new AudioProcessor[] { new TeeAudioProcessor(beatSink) })
+                        .setAudioProcessors(new AudioProcessor[] { primaryDjProcessor, new TeeAudioProcessor(beatSink) })
                         .build();
             }
         };
@@ -1252,6 +1253,7 @@ public class LumenPlaybackService extends MediaSessionService {
         final MediaItem incomingItem = buildMediaItem(trackId, url, title, artist, album, artworkUrl);
         autoMixCoordinator.executeTransition(
                 player,
+                primaryDjProcessor,
                 masterUserVolume,
                 incomingItem,
                 entryPositionMs,
@@ -1314,6 +1316,13 @@ public class LumenPlaybackService extends MediaSessionService {
         }
 
         player = incomingPlayer;
+        if (autoMixCoordinator != null) {
+            LumenDjAudioProcessor promotedProc = autoMixCoordinator.consumeIncomingDjProcessor();
+            if (promotedProc != null) {
+                primaryDjProcessor = promotedProc;
+                primaryDjProcessor.resetToNeutral();
+            }
+        }
         if (musicAudioAttributes != null) {
             player.setAudioAttributes(musicAudioAttributes, true);
         }

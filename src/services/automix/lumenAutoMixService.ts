@@ -102,14 +102,19 @@ class LumenAutoMixController {
       if (this.isBusyState(this.snap.state)) return;
 
       const remaining = durSec - posSec;
+      const userMixDurSec = Math.max(2, Math.min(12, AudioEngine.getCrossfade() || 6));
       const cachedOut = AudioAnalyzerService.getCachedAnalysis(track);
       const outroRemaining =
         cachedOut && cachedOut.capability !== 'metadata_only' && cachedOut.outroStartSec > 0
           ? durSec - cachedOut.outroStartSec
           : 0;
+      // Guarantee enough remaining runway for the user's full chosen mix duration (e.g. 6s, 8s, 10s)
+      const minTriggerForUserDur = Math.min(20, userMixDurSec + 2.0);
       const autoTriggerWindow =
-        outroRemaining >= 8.5 && outroRemaining <= 24 ? outroRemaining : 10.5;
-      const prewarmWindow = Math.min(28, Math.max(16, autoTriggerWindow + 9));
+        outroRemaining >= minTriggerForUserDur && outroRemaining <= 24
+          ? outroRemaining
+          : Math.max(7.5, minTriggerForUserDur);
+      const prewarmWindow = Math.min(30, Math.max(16, autoTriggerWindow + 9));
 
       // Pre-warm incoming track once (reuses AudioStreamBufferCache blob URL -> 0.0 MB duplicate data)
       if (

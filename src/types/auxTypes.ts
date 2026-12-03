@@ -82,6 +82,16 @@ export interface AuxEvent {
   sequence: number;
 }
 
+export interface AuxPlaybackState {
+  itemId: string | null;
+  isPlaying: boolean;
+  positionSec: number;
+  updatedAt: number;
+  actorUserId: string;
+  sequence: number;
+  shuffledAt?: number;
+}
+
 export interface AuxSession {
   id: string;
   hostUserId: string;
@@ -95,6 +105,7 @@ export interface AuxSession {
   participants: AuxParticipant[];
   queue: AuxQueueItem[];
   currentQueueItemId: string | null;
+  playbackState?: AuxPlaybackState;
   events: AuxEvent[];
   createdAt: number;
   updatedAt: number;

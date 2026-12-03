@@ -18,7 +18,8 @@ export interface DjWorkletTransitionParams {
 export interface ActiveDjWorkletSession {
   cancel: () => void;
   getExpectedIncomingEndSec: () => number;
-  node: AudioWorkletNode;
+  node?: AudioWorkletNode;
+  engineLabel?: string;
 }
 
 /**
@@ -539,7 +540,273 @@ class LumenDjTransitionWorkletEngineClass {
     return promise;
   }
 
+  /**
+   * Primary studio-grade engine: Signalsmith Stretch (MIT C++ -> WASM phase-vocoder stretcher)
+   * with built-in latency compensation, seamless looping, 3-band EQ bass-swap, swept HPF & dub echo.
+   */
+  private async tryStartSignalsmithTransition(
+    params: DjWorkletTransitionParams
+  ): Promise<ActiveDjWorkletSession | null> {
+    const {
+      ctx,
+      destinationNode,
+      outgoingBuffer,
+      incomingBuffer,
+      outgoingStartSec,
+      incomingEntrySec,
+      plan,
+      userVolume,
+      onProgress,
+      onReadyToHandoffAudio,
+      onComplete
+    } = params;
+
+    try {
+      const mod: any = await import('signalsmith-stretch' as any);
+      const SignalsmithStretch = mod?.default || mod;
+      if (typeof SignalsmithStretch !== 'function') return null;
+
+      const fadeSec = Math.max(0.8, Math.min(14, plan.durationSec));
+      const outgoingTempoTargetRatio = Math.max(0.85, Math.min(1.15, plan.outgoingTempoTargetRatio ?? 1.0));
+      const incomingTempoStartRatio = Math.max(0.85, Math.min(1.15, plan.incomingTempoStartRatio ?? plan.tempoRatio ?? 1.0));
+
+      const outWindowSec = Math.min(outgoingBuffer.duration - outgoingStartSec, fadeSec * 1.25 + 3.0);
+      const inWindowSec = Math.min(incomingBuffer.duration - incomingEntrySec, fadeSec * 1.25 + 3.0);
+      if (outWindowSec < 0.8 || inWindowSec < 0.8) return null;
+
+      const outSlice = extractStereoTransitionSlice(outgoingBuffer, outgoingStartSec, outWindowSec);
+      const inSlice = extractStereoTransitionSlice(incomingBuffer, incomingEntrySec, inWindowSec);
+
+      const [stretchA, stretchB] = await Promise.all([
+        SignalsmithStretch(ctx),
+        SignalsmithStretch(ctx)
+      ]);
+      if (!stretchA || !stretchB) return null;
+
+      await Promise.all([
+        stretchA.addBuffers([outSlice.left, outSlice.right]),
+        stretchB.addBuffers([inSlice.left, inSlice.right])
+      ]);
+
+      // Build studio DJ mixer bus for both Signalsmith Stretch decks
+      const masterMixGain = ctx.createGain();
+      const safeVol = Math.max(0.05, Math.min(1, userVolume));
+      masterMixGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      masterMixGain.connect(destinationNode);
+
+      const lowEqA = ctx.createBiquadFilter();
+      lowEqA.type = 'lowshelf';
+      lowEqA.frequency.value = 240;
+      const midEqA = ctx.createBiquadFilter();
+      midEqA.type = 'peaking';
+      midEqA.frequency.value = 1100;
+      midEqA.Q.value = 0.85;
+      const hpfA = ctx.createBiquadFilter();
+      hpfA.type = 'highpass';
+      hpfA.frequency.value = 20;
+      const gainA = ctx.createGain();
+
+      stretchA.connect(lowEqA);
+      lowEqA.connect(midEqA);
+      midEqA.connect(hpfA);
+      hpfA.connect(gainA);
+      gainA.connect(masterMixGain);
+
+      const lowEqB = ctx.createBiquadFilter();
+      lowEqB.type = 'lowshelf';
+      lowEqB.frequency.value = 240;
+      const gainB = ctx.createGain();
+      stretchB.connect(lowEqB);
+      lowEqB.connect(gainB);
+      gainB.connect(masterMixGain);
+
+      // Optional beat-synced stereo dub echo on outgoing deck
+      let echoSendA: GainNode | null = null;
+      let echoDelay: DelayNode | null = null;
+      let echoFilter: BiquadFilterNode | null = null;
+      let echoFeedback: GainNode | null = null;
+      if ((plan.echoOutWetGain ?? 0) > 0.01) {
+        echoSendA = ctx.createGain();
+        echoSendA.gain.value = 0;
+        echoDelay = ctx.createDelay(1.25);
+        echoDelay.delayTime.value = Math.max(0.15, Math.min(0.85, (plan.echoDelayMs || 375) / 1000));
+        echoFilter = ctx.createBiquadFilter();
+        echoFilter.type = 'lowpass';
+        echoFilter.frequency.value = 2200;
+        echoFeedback = ctx.createGain();
+        echoFeedback.gain.value = 0.36;
+
+        gainA.connect(echoSendA);
+        echoSendA.connect(echoDelay);
+        echoDelay.connect(echoFilter);
+        echoFilter.connect(masterMixGain);
+        echoFilter.connect(echoFeedback);
+        echoFeedback.connect(echoDelay);
+      }
+
+      const t0 = ctx.currentTime + 0.025;
+      const handoffFrac = Math.max(0.28, Math.min(0.72, plan.handoffProgressRatio || 0.48));
+      const gainLinearTrim = Math.min(1.18, Math.max(0.56, Math.pow(10, plan.gainCompensationDb / 20)));
+
+      // Click-free 35ms master entry/exit micro-fades
+      masterMixGain.gain.setValueAtTime(0.0001, t0);
+      masterMixGain.gain.linearRampToValueAtTime(safeVol, t0 + 0.035);
+      masterMixGain.gain.setValueAtTime(safeVol, t0 + Math.max(0.05, fadeSec - 0.035));
+      masterMixGain.gain.linearRampToValueAtTime(0.0001, t0 + fadeSec);
+
+      // 128-step crossfade curves locked to AudioContext clock
+      const steps = 128;
+      const outCurve = new Float32Array(steps);
+      const inCurve = new Float32Array(steps);
+      for (let i = 0; i < steps; i++) {
+        const u = i / (steps - 1);
+        const s = plan.curveShape === 'dj_s_curve' ? 0.5 * (1 - Math.cos(u * Math.PI)) : u;
+        outCurve[i] = Math.cos(s * Math.PI * 0.5);
+        inCurve[i] = Math.sin(s * Math.PI * 0.5) * gainLinearTrim;
+      }
+      gainA.gain.setValueAtTime(1.0, t0);
+      gainA.gain.setValueCurveAtTime(outCurve, t0, fadeSec);
+      gainB.gain.setValueAtTime(0.0, t0);
+      gainB.gain.setValueCurveAtTime(inCurve, t0, fadeSec);
+
+      // 3-band EQ bass-swap + mid vocal carve + swept HPF automation
+      lowEqA.gain.setValueAtTime(0, t0);
+      lowEqA.gain.linearRampToValueAtTime(plan.outgoingBassCutDb ?? -12, t0 + fadeSec * (handoffFrac + 0.08));
+      midEqA.gain.setValueAtTime(0, t0);
+      if ((plan.midScoopDb ?? 0) < -0.5) {
+        midEqA.gain.linearRampToValueAtTime(plan.midScoopDb!, t0 + fadeSec * 0.55);
+      }
+      lowEqB.gain.setValueAtTime(plan.incomingBassStartDb ?? -12.5, t0);
+      lowEqB.gain.setValueAtTime(plan.incomingBassStartDb ?? -12.5, t0 + fadeSec * Math.max(0.06, handoffFrac - 0.16));
+      lowEqB.gain.linearRampToValueAtTime(0, t0 + fadeSec * Math.min(0.86, handoffFrac + 0.2));
+
+      hpfA.frequency.setValueAtTime(20, t0);
+      if ((plan.outgoingHighPassHz ?? 20) > 40) {
+        hpfA.frequency.setValueAtTime(24, t0 + fadeSec * 0.14);
+        hpfA.frequency.exponentialRampToValueAtTime(
+          Math.max(40, Math.min(440, plan.outgoingHighPassHz)),
+          t0 + fadeSec * 0.86
+        );
+      }
+
+      if (echoSendA && (plan.echoOutWetGain ?? 0) > 0.01) {
+        echoSendA.gain.setValueAtTime(0, t0);
+        echoSendA.gain.linearRampToValueAtTime(plan.echoOutWetGain, t0 + fadeSec * 0.35);
+        echoSendA.gain.linearRampToValueAtTime(0, t0 + fadeSec * 0.92);
+      }
+
+      // Schedule Signalsmith Stretch A (with optional seamless outro beat-loop!)
+      let loopStart = 0;
+      let loopEnd = 0;
+      if (
+        typeof plan.outroLoopStartSec === 'number' &&
+        typeof plan.outroLoopDurationSec === 'number' &&
+        plan.outroLoopDurationSec >= 1.2
+      ) {
+        const rel = plan.outroLoopStartSec - outSlice.actualStartSec;
+        if (rel >= 0 && rel + plan.outroLoopDurationSec < outWindowSec - 0.15) {
+          loopStart = rel;
+          loopEnd = rel + plan.outroLoopDurationSec;
+        }
+      }
+
+      stretchA.schedule({
+        output: t0,
+        active: true,
+        input: 0,
+        rate: 1.0,
+        semitones: 0,
+        loopStart,
+        loopEnd
+      });
+      if (Math.abs(outgoingTempoTargetRatio - 1.0) > 0.004) {
+        const rampSteps = 8;
+        for (let k = 1; k <= rampSteps; k++) {
+          const frac = k / rampSteps;
+          stretchA.schedule({
+            output: t0 + fadeSec * 0.72 * frac,
+            rate: 1.0 + (outgoingTempoTargetRatio - 1.0) * frac
+          });
+        }
+      }
+      stretchA.schedule({ output: t0 + fadeSec + 0.04, active: false });
+
+      // Schedule Signalsmith Stretch B (starts tempo-matched, glides back to exact 1.0x!)
+      stretchB.schedule({
+        output: t0,
+        active: true,
+        input: 0,
+        rate: incomingTempoStartRatio,
+        semitones: 0
+      });
+      if (Math.abs(incomingTempoStartRatio - 1.0) > 0.004) {
+        const relaxSteps = 8;
+        for (let k = 1; k <= relaxSteps; k++) {
+          const frac = k / relaxSteps;
+          stretchB.schedule({
+            output: t0 + fadeSec * (0.62 + 0.38 * frac),
+            rate: incomingTempoStartRatio + (1.0 - incomingTempoStartRatio) * frac
+          });
+        }
+      }
+      stretchB.schedule({ output: t0 + fadeSec + 0.04, active: false });
+
+      const expectedIncomingAdvanceSec = computeRampedTrackAdvanceSec(fadeSec, incomingTempoStartRatio, 1.0, 0.62);
+      const expectedIncomingEndSec = inSlice.actualStartSec + expectedIncomingAdvanceSec;
+
+      let cleaned = false;
+      let handoffSent = false;
+      let tickTimer: ReturnType<typeof setInterval> | null = null;
+
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (tickTimer) {
+          clearInterval(tickTimer);
+          tickTimer = null;
+        }
+        try { stretchA.stop(); stretchA.dropBuffers(); stretchA.disconnect(); } catch {}
+        try { stretchB.stop(); stretchB.dropBuffers(); stretchB.disconnect(); } catch {}
+        try { masterMixGain.disconnect(); } catch {}
+      };
+
+      tickTimer = setInterval(() => {
+        if (cleaned) return;
+        const elapsed = Math.max(0, ctx.currentTime - t0);
+        const p = Math.min(1, elapsed / fadeSec);
+        const liveInSec = inSlice.actualStartSec + (typeof stretchB.inputTime === 'number' ? stretchB.inputTime : expectedIncomingAdvanceSec * p);
+        onProgress(p, liveInSec);
+
+        if (!handoffSent && elapsed >= fadeSec - 0.065) {
+          handoffSent = true;
+          onReadyToHandoffAudio(liveInSec);
+        }
+
+        if (elapsed >= fadeSec) {
+          const finalSec = liveInSec;
+          cleanup();
+          onComplete(finalSec);
+        }
+      }, 28);
+
+      return {
+        cancel: cleanup,
+        getExpectedIncomingEndSec: () => expectedIncomingEndSec,
+        engineLabel: 'Signalsmith Stretch WASM (<1ms Lock)'
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async startTransition(params: DjWorkletTransitionParams): Promise<ActiveDjWorkletSession | null> {
+    // 1. Prefer Signalsmith Stretch WASM (studio phase-vocoder time-stretcher)
+    const signalsmithSession = await this.tryStartSignalsmithTransition(params);
+    if (signalsmithSession) {
+      return signalsmithSession;
+    }
+
+    // 2. Automatic fallback to self-contained WSOLA AudioWorklet
     const {
       ctx,
       destinationNode,

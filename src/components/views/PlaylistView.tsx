@@ -2207,7 +2207,12 @@ export const PlaylistView: React.FC<Props> = ({
                                 {track.title}
                               </div>
                               <div className="text-[11px] leading-snug text-white/60 truncate">
-                                {track.artist}
+                                <ArtistLinks
+                                  artist={track.artist}
+                                  onSelectArtist={onSelectArtist}
+                                  className="truncate max-w-full"
+                                  linkClassName="hover:text-white hover:underline cursor-pointer transition-colors"
+                                />
                               </div>
                             </div>
 

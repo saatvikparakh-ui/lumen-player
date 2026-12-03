@@ -17,10 +17,14 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.HashMap;
@@ -66,9 +70,20 @@ public class LumenAutoMixCoordinator {
     private Equalizer outgoingMixEq = null;
     @Nullable
     private Equalizer incomingMixEq = null;
+    @Nullable
+    private LumenDjAudioProcessor incomingDjProcessor = null;
+    @Nullable
+    private LumenDjAudioProcessor activeOutgoingDjProcessor = null;
 
     public LumenAutoMixCoordinator(@NonNull Context context) {
         this.context = context.getApplicationContext();
+    }
+
+    @Nullable
+    public LumenDjAudioProcessor consumeIncomingDjProcessor() {
+        LumenDjAudioProcessor p = incomingDjProcessor;
+        incomingDjProcessor = null;
+        return p;
     }
 
     private ExoPlayer buildSecondaryPlayer() {
@@ -82,8 +97,27 @@ public class LumenAutoMixCoordinator {
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
+        final LumenDjAudioProcessor djProc = new LumenDjAudioProcessor();
+        this.incomingDjProcessor = djProc;
+
+        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context) {
+            @Nullable
+            @Override
+            protected AudioSink buildAudioSink(
+                    Context ctx,
+                    boolean enableFloatOutput,
+                    boolean enableAudioTrackPlaybackParams
+            ) {
+                return new DefaultAudioSink.Builder(ctx)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(new AudioProcessor[] { djProc })
+                        .build();
+            }
+        };
+
         // Never request competing AudioFocus while secondary deck fades in, and share 160MB disk cache
-        ExoPlayer secondary = new ExoPlayer.Builder(context)
+        ExoPlayer secondary = new ExoPlayer.Builder(context, renderersFactory)
                 .setMediaSourceFactory(LumenMediaCacheHolder.createMediaSourceFactory(context))
                 .setLoadControl(loadControl)
                 .setAudioAttributes(attrs, false)
@@ -121,6 +155,7 @@ public class LumenAutoMixCoordinator {
 
     public void executeTransition(
             @Nullable final ExoPlayer outgoingPlayer,
+            @Nullable final LumenDjAudioProcessor outgoingDjProcessor,
             final float masterVolume,
             @NonNull final MediaItem item,
             final long entryPositionMs,
@@ -136,6 +171,8 @@ public class LumenAutoMixCoordinator {
         mainHandler.post(() -> {
             clearRunnables();
             releaseMixEqualizers();
+            this.activeOutgoingDjProcessor = outgoingDjProcessor;
+            if (outgoingDjProcessor != null) outgoingDjProcessor.resetToNeutral();
 
             boolean reusePrepared = incomingPlayer != null && item.mediaId.equals(preparedTrackId);
             if (!reusePrepared) {
@@ -178,9 +215,15 @@ public class LumenAutoMixCoordinator {
                     deckIn.play();
 
                     if (enableBassSwapEq) {
-                        outgoingMixEq = attachBassSwapEq(outgoingPlayer);
-                        incomingMixEq = attachBassSwapEq(deckIn);
-                        setLowBandAttenuation(incomingMixEq, -1050);
+                        if (outgoingDjProcessor != null || incomingDjProcessor != null) {
+                            if (incomingDjProcessor != null) {
+                                incomingDjProcessor.setDjParams(-12.5f, 0f, 0f, 20f, 0f, 375);
+                            }
+                        } else {
+                            outgoingMixEq = attachBassSwapEq(outgoingPlayer);
+                            incomingMixEq = attachBassSwapEq(deckIn);
+                            setLowBandAttenuation(incomingMixEq, -1050);
+                        }
                     }
 
                     mixTickRunnable = new Runnable() {
@@ -209,11 +252,29 @@ public class LumenAutoMixCoordinator {
                             } catch (Exception ignored) {}
 
                             if (enableBassSwapEq) {
-                                int outBassMb = (int) Math.round(-900.0 * Math.min(1.0f, p / 0.62f));
-                                float inSweep = Math.max(0.0f, Math.min(1.0f, (p - 0.14f) / 0.58f));
-                                int inBassMb = (int) Math.round(-1050.0 * (1.0f - inSweep));
-                                setLowBandAttenuation(outgoingMixEq, outBassMb);
-                                setLowBandAttenuation(incomingMixEq, inBassMb);
+                                if (outgoingDjProcessor != null || incomingDjProcessor != null) {
+                                    float outLowDb = -12.5f * Math.min(1.0f, p / 0.56f);
+                                    float outMidDb = -4.5f * Math.min(1.0f, p / 0.58f);
+                                    float hpProgress = Math.max(0.0f, Math.min(1.0f, (p - 0.16f) / 0.72f));
+                                    float outHpfHz = (float) (24.0 * Math.pow(280.0 / 24.0, hpProgress));
+                                    float echoSend = "short_clean".equals(curveShape)
+                                            ? (p < 0.35f ? 0.22f * (p / 0.35f) : 0.22f * Math.max(0f, 1f - (p - 0.35f) / 0.55f))
+                                            : 0f;
+                                    if (outgoingDjProcessor != null) {
+                                        outgoingDjProcessor.setDjParams(outLowDb, outMidDb, 0f, outHpfHz, echoSend, 375);
+                                    }
+                                    if (incomingDjProcessor != null) {
+                                        float inSweep = Math.max(0.0f, Math.min(1.0f, (p - 0.22f) / 0.42f));
+                                        float inLowDb = -12.5f * (1.0f - inSweep);
+                                        incomingDjProcessor.setDjParams(inLowDb, 0f, 0f, 20f, 0f, 375);
+                                    }
+                                } else {
+                                    int outBassMb = (int) Math.round(-900.0 * Math.min(1.0f, p / 0.62f));
+                                    float inSweep = Math.max(0.0f, Math.min(1.0f, (p - 0.14f) / 0.58f));
+                                    int inBassMb = (int) Math.round(-1050.0 * (1.0f - inSweep));
+                                    setLowBandAttenuation(outgoingMixEq, outBassMb);
+                                    setLowBandAttenuation(incomingMixEq, inBassMb);
+                                }
                             }
 
                             if (safeTempo != 1.0f && p >= 0.6f) {
@@ -231,6 +292,9 @@ public class LumenAutoMixCoordinator {
                             if (p >= 1.0f) {
                                 clearRunnables();
                                 releaseMixEqualizers();
+                                if (outgoingDjProcessor != null) outgoingDjProcessor.resetToNeutral();
+                                if (incomingDjProcessor != null) incomingDjProcessor.resetToNeutral();
+                                activeOutgoingDjProcessor = null;
                                 try {
                                     deckIn.setVolume(Math.max(0f, Math.min(1f, masterVolume)));
                                     deckIn.setPlaybackParameters(new PlaybackParameters(1.0f, 1.0f));
@@ -315,6 +379,13 @@ public class LumenAutoMixCoordinator {
     private void cancelInternal(boolean notifyIdle) {
         clearRunnables();
         releaseMixEqualizers();
+        if (activeOutgoingDjProcessor != null) {
+            activeOutgoingDjProcessor.resetToNeutral();
+            activeOutgoingDjProcessor = null;
+        }
+        if (incomingDjProcessor != null) {
+            incomingDjProcessor.resetToNeutral();
+        }
         releaseIncomingPlayerOnly();
     }
 

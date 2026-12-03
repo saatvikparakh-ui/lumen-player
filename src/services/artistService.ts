@@ -10,6 +10,7 @@ import {
   scoreTrackForSearch,
   type SearchTasteContext
 } from './searchRankingLogic';
+import { LumenDataUsageMonitor } from './network/dataUsageMonitor';
 import {
   ArtistIdentityContext,
   ArtistRankingProvider,
@@ -456,15 +457,21 @@ export class ArtistService {
       return 0;
     };
 
-    // Deduplicate & score tracks using taste-aware & "<title> by <artist>" precision scorer
-    const dedupTracks = new Map<string, Track>();
-    for (const t of raw.tracks) {
+    // Deduplicate & score tracks using taste-aware, popularity-descending & "<title> by <artist>" precision scorer
+    const dedupTracks = new Map<string, { track: Track; origIdx: number }>();
+    raw.tracks.forEach((t, idx) => {
       const k = `${(t.artist || '').toLowerCase().trim()}::${(t.title || '').toLowerCase().trim()}`;
-      if (!dedupTracks.has(k)) dedupTracks.set(k, t);
-    }
-    const rankedTracks = Array.from(dedupTracks.values()).sort((a, b) => {
-      return scoreTrackForSearch(b, parsed.rawQuery, tasteCtx) - scoreTrackForSearch(a, parsed.rawQuery, tasteCtx);
+      if (!dedupTracks.has(k)) dedupTracks.set(k, { track: t, origIdx: idx });
     });
+    const rankedTracks = Array.from(dedupTracks.values())
+      .sort((a, b) => {
+        const popBonusA = Math.max(0, 14 - a.origIdx * 0.5);
+        const popBonusB = Math.max(0, 14 - b.origIdx * 0.5);
+        const scoreA = scoreTrackForSearch(a.track, parsed.rawQuery, tasteCtx) + popBonusA;
+        const scoreB = scoreTrackForSearch(b.track, parsed.rawQuery, tasteCtx) + popBonusB;
+        return scoreB - scoreA;
+      })
+      .map((entry) => entry.track);
 
     // Enrich artist portraits from top matched tracks/albums (zero extra network requests!)
     for (const t of rankedTracks) {
@@ -522,11 +529,14 @@ export class ArtistService {
     };
   }
 
+  private static searchResultCache = new Map<string, { ts: number; data: CategorizedSearchResults }>();
+  private static readonly SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+
   /**
    * Progressive Streaming Search:
-   * 1) Delivers 0ms local hits immediately
-   * 2) Streams Songs, Artists, and Albums progressively the moment EACH parallel provider finishes
-   *    (never blocks the entire UI waiting for the slowest request!)
+   * 1) Returns 0ms cached results for identical recent queries (avoids duplicate provider waterfall!)
+   * 2) Delivers 0ms local hits immediately
+   * 3) Streams Songs, Artists, and Albums progressively the moment EACH parallel provider finishes
    */
   public static async searchProgressive(
     query: string,
@@ -538,6 +548,14 @@ export class ArtistService {
       const empty = { tracks: [], artists: [], albums: [] };
       onPartial(empty, true);
       return empty;
+    }
+
+    const cacheKey = q.toLowerCase();
+    const cachedHit = this.searchResultCache.get(cacheKey);
+    if (cachedHit && Date.now() - cachedHit.ts < this.SEARCH_CACHE_TTL_MS) {
+      LumenDataUsageMonitor.recordCacheHit('catalog', `Search "${q}"`);
+      onPartial(cachedHit.data, true);
+      return cachedHit.data;
     }
 
     const parsed = parseSearchQuery(q);
@@ -588,7 +606,21 @@ export class ArtistService {
       });
 
     await Promise.allSettled([pTracks, pArtists, pAlbums]);
-    return this.rankSearchResults(q, acc);
+    const finalRanked = this.rankSearchResults(q, acc);
+    if (!signal?.aborted && (finalRanked.tracks.length > 0 || finalRanked.artists.length > 0 || finalRanked.albums.length > 0)) {
+      if (this.searchResultCache.size >= 80) {
+        const oldest = this.searchResultCache.keys().next().value;
+        if (oldest) this.searchResultCache.delete(oldest);
+      }
+      this.searchResultCache.set(cacheKey, { ts: Date.now(), data: finalRanked });
+      LumenDataUsageMonitor.recordTransfer(
+        'catalog',
+        Math.round(JSON.stringify(finalRanked).length),
+        `Search "${q}"`,
+        false
+      );
+    }
+    return finalRanked;
   }
 
   /**

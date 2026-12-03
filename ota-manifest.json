@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.1.1",
-  "webBundleVersion": "2.1.1",
-  "minNativeVersionCode": 23,
+  "appVersion": "2.2.0",
+  "webBundleVersion": "2.2.0",
+  "minNativeVersionCode": 24,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "67493272e2d1cdedb847036c93f89db7b80b9aaadf673cf29201c4348afdbfa9",
+  "webBundleSha256": "7128a16bc3c17711c6d8b89083de9d6ec1a3cca145893f3736e4499d54d5ae4c",
   "androidNative": {
-    "versionCode": 23,
-    "versionName": "2.1.1",
+    "versionCode": 24,
+    "versionName": "2.2.0",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "768c0ffba9dbbfe1fbc9dcea88de7dc4739a41aa5a73d48036b6ae3dfc788fa3",
-    "releaseNotes": "Lumen v2.1.1 — 3 AutoMix modes (Smooth Crossfade, DJ Transition, Intelligent Mixing), restored 320 kbps default sound, Spotify-style App-Private Offline Vault (hidden from device files), Call Out My Name studio fix, Add-to-Playlist fix, bottom-sheet z-index fix, smarter search ranking, and friend share sent dates."
+    "apkSha256": "cdd725edfe3a5ef9e667bdb54930dd428865b4af0c80cecd1022eb8c7dc7cc5a",
+    "releaseNotes": "Lumen v2.2.0 — Smart Data Saver & Network Optimization Engine (Wi-Fi/Cellular quality profiles, Android ConnectivityManager + TrafficStats, responsive artwork, 5-min search cache), Open-Source Studio DJ Stack (Signalsmith Stretch + Essentia.js + Android LumenDjAudioProcessor), Pass the Aux Spotify Jam sync, exact AutoMix duration honor, Queue carousel search, and clickable multi-artist links."
   },
   "windows": {
-    "version": "2.1.1",
+    "version": "2.2.0",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "14a43ac0d7b2b77533187be9fdee8434446c30b17b5bfcd6381c6172bdfdbed9",
-    "releaseNotes": "Lumen v2.1.1 — 3 AutoMix modes (Smooth Crossfade, DJ Transition, Intelligent Mixing), restored 320 kbps default sound, Spotify-style App-Private Offline Vault (hidden from device files), Call Out My Name studio fix, Add-to-Playlist fix, bottom-sheet z-index fix, smarter search ranking, and friend share sent dates."
+    "installerSha256": "b06c11a589fb280d43e05b3a202e6b0cebdb29c6f9d8bb6da72419ab44ad6fba",
+    "releaseNotes": "Lumen v2.2.0 — Smart Data Saver & Network Optimization Engine (Wi-Fi/Cellular quality profiles, Android ConnectivityManager + TrafficStats, responsive artwork, 5-min search cache), Open-Source Studio DJ Stack (Signalsmith Stretch + Essentia.js + Android LumenDjAudioProcessor), Pass the Aux Spotify Jam sync, exact AutoMix duration honor, Queue carousel search, and clickable multi-artist links."
   },
-  "releaseNotes": "Lumen v2.1.1 — 3 AutoMix modes (Smooth Crossfade, DJ Transition, Intelligent Mixing), restored 320 kbps default sound, Spotify-style App-Private Offline Vault (hidden from device files), Call Out My Name studio fix, Add-to-Playlist fix, bottom-sheet z-index fix, smarter search ranking, and friend share sent dates.",
-  "publishedAt": "2026-12-03T11:50:00.000Z"
+  "releaseNotes": "Lumen v2.2.0 — Smart Data Saver & Network Optimization Engine (Wi-Fi/Cellular quality profiles, Android ConnectivityManager + TrafficStats, responsive artwork, 5-min search cache), Open-Source Studio DJ Stack (Signalsmith Stretch + Essentia.js + Android LumenDjAudioProcessor), Pass the Aux Spotify Jam sync, exact AutoMix duration honor, Queue carousel search, and clickable multi-artist links.",
+  "publishedAt": "2026-12-03T14:20:49.803Z"
 }
