@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Plus, Check, Music, FolderPlus, Disc3 } from 'lucide-react';
 import { Track, CustomPlaylist } from '../../types/music';
 
@@ -21,19 +22,48 @@ export const AddToPlaylistModal: React.FC<Props> = ({
   onCreatePlaylist,
   dominantColor
 }) => {
-  if (!isOpen || !track) return null;
-
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [addedIds, setAddedIds] = useState<string[]>([]);
 
+  // Reset transient modal state whenever opened for a new track
+  useEffect(() => {
+    if (isOpen) {
+      setAddedIds([]);
+      setIsCreatingNew(false);
+      setNewPlaylistName('');
+    }
+  }, [isOpen, track?.id]);
+
+  if (!isOpen || !track) return null;
+
+  const isTrackAlreadyInPlaylist = (pl: CustomPlaylist): boolean => {
+    if (addedIds.includes(pl.id)) return true;
+    const strId = String(track.id);
+    const normTitle = (track.title || '').toLowerCase().trim();
+    const normArtist = (track.artist || '').toLowerCase().trim();
+    return (pl.tracks || []).some((t) => {
+      if (String(t.id) === strId) return true;
+      return (
+        normTitle.length > 0 &&
+        (t.title || '').toLowerCase().trim() === normTitle &&
+        (t.artist || '').toLowerCase().trim() === normArtist
+      );
+    });
+  };
+
   const handleSelectPlaylist = (playlistId: string) => {
+    const targetPl = playlists.find((p) => p.id === playlistId);
+    if (targetPl && isTrackAlreadyInPlaylist(targetPl)) {
+      onClose();
+      return;
+    }
     const success = onAddTrackToPlaylist(playlistId, track);
     if (success) {
       setAddedIds(prev => [...prev, playlistId]);
       setTimeout(() => {
         onClose();
-      }, 700);
+      }, 650);
     }
   };
 
@@ -47,13 +77,13 @@ export const AddToPlaylistModal: React.FC<Props> = ({
     setIsCreatingNew(false);
     setTimeout(() => {
       onClose();
-    }, 700);
+    }, 650);
   };
 
-  return (
+  const modalContent = (
     <div 
       onClick={onClose}
-      className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-xl flex items-end sm:items-center justify-center p-2 sm:p-4 pb-[max(1rem,env(safe-area-inset-bottom))] select-none animate-fadeIn overflow-y-auto"
+      className="fixed inset-0 z-[10020] bg-black/85 backdrop-blur-xl flex items-end sm:items-center justify-center p-2 sm:p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] select-none animate-fadeIn overflow-y-auto"
     >
       <div 
         onClick={(e) => e.stopPropagation()}
@@ -94,7 +124,7 @@ export const AddToPlaylistModal: React.FC<Props> = ({
         {/* Playlists List */}
         <div className="space-y-1.5 max-h-60 overflow-y-auto no-scrollbar mb-4">
           {playlists.map((pl) => {
-            const isAlreadyIn = pl.tracks.some(t => t.id === track.id) || addedIds.includes(pl.id);
+            const isAlreadyIn = isTrackAlreadyInPlaylist(pl);
             return (
               <button
                 key={pl.id}
@@ -159,4 +189,6 @@ export const AddToPlaylistModal: React.FC<Props> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

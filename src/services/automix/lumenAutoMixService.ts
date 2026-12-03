@@ -3,6 +3,7 @@ import { AudioEngine } from '../audioEngine';
 import { resolveApiUrl } from '../apiConfig';
 import { LumenAudio, isNativeAndroid } from '../nativeAudioBridge';
 import { AudioAnalyzerService } from './audioAnalyzerService';
+import { AudioStreamBufferCache } from './audioStreamBufferCache';
 import { estimateLiveNextBeatSec } from './audioDspAnalyzerLogic';
 import { planAutoMixTransition } from './autoMixTransitionPlanner';
 import { LumenDjTransitionWorkletEngine } from './djTransitionWorkletEngine';
@@ -462,6 +463,20 @@ class LumenAutoMixController {
 
         const [resolvedOut, resolvedIn] = await Promise.all([
           (async (): Promise<TrackAnalysis> => {
+            // Ensure outgoing track audio is in AudioStreamBufferCache on Desktop so DJ AudioWorklet
+            // actually engages (<1ms PCM lock) instead of falling back to HTML5 crossfading!
+            if (
+              !isNativeAndroid() &&
+              !AudioEngine.getDataSaver() &&
+              outgoing.streamUrl &&
+              !AudioStreamBufferCache.getCachedMedia(outgoing.id)
+            ) {
+              void AudioStreamBufferCache.fetchOnceForPlaybackAndAnalysis(outgoing.id, outgoing.streamUrl, {
+                timeoutMs: 3200,
+                allowRemote: true
+              }).catch(() => {});
+            }
+
             const cached = AudioAnalyzerService.getCachedAnalysis(outgoing);
             if (cached && cached.capability === 'full_pcm') {
               return cached;
@@ -532,7 +547,12 @@ class LumenAutoMixController {
           style,
           beatMatching: AudioEngine.getAutomixBeatMatch(),
           tempoAdjustment: AudioEngine.getAutomixTempoAdjust(),
-          maxTempoPercent: caps.djWorkletSupported || isNativeAndroid() ? 10.0 : 3.0,
+          maxTempoPercent:
+            style === 'dj'
+              ? 12.0
+              : caps.djWorkletSupported || isNativeAndroid()
+                ? 10.0
+                : 3.0,
           crossfadeFallbackSec: AudioEngine.getCrossfade() || 4.5,
           maxWaitWindowSec: 12
         },

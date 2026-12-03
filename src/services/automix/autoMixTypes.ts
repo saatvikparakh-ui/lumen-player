@@ -19,7 +19,7 @@ export type MixStrategy =
   | 'smooth-crossfade'
   | 'gapless';
 
-export type TransitionStyle = 'intelligent' | 'smooth';
+export type TransitionStyle = 'intelligent' | 'dj' | 'smooth';
 
 export type AnalysisCapability =
   | 'full_pcm'

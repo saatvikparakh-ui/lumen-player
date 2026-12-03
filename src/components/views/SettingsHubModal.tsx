@@ -63,6 +63,12 @@ import { EQPresetName, UserPreferences, ListeningStats, FriendUser, CatalogCompa
 import { UsernameSetupModal } from '../auth/UsernameSetupModal';
 import { WatchSoundService } from '../../services/watchSoundService';
 import { usePureDarkMode } from '../../services/themeModeService';
+import { OfflineDownloadService } from '../../services/offline/offlineDownloadService';
+import {
+  loadPersonalServerConfig,
+  savePersonalServerConfig
+} from '../../services/offline/offlineDownloadProviders';
+import type { OfflineDownloadRecord, PersonalServerConfig } from '../../services/offline/offlineDownloadTypes';
 
 interface Props {
   isOpen: boolean;
@@ -178,6 +184,20 @@ export const SettingsHubModal: React.FC<Props> = ({
   const [isDataSaver, setIsDataSaver] = useState<boolean>(() => AudioEngine.getDataSaver());
   const [isPureDark, setPureDark] = usePureDarkMode();
   const [isAutoplayEnabled, setIsAutoplayEnabled] = useState<boolean>(() => AudioEngine.isAutoplayEnabled());
+  const [offlineRecords, setOfflineRecords] = useState<OfflineDownloadRecord[]>(() =>
+    OfflineDownloadService.getRecordsForActiveAccount()
+  );
+  const [offlineStats, setOfflineStats] = useState(() => OfflineDownloadService.getStats());
+  const [personalServer, setPersonalServer] = useState<PersonalServerConfig>(() => loadPersonalServerConfig());
+  const [showPersonalServerForm, setShowPersonalServerForm] = useState(false);
+  const [vaultToast, setVaultToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    return OfflineDownloadService.subscribe(() => {
+      setOfflineRecords(OfflineDownloadService.getRecordsForActiveAccount());
+      setOfflineStats(OfflineDownloadService.getStats());
+    });
+  }, []);
   const [sleepTimerOption, setSleepTimerOption] = useState<number | 'end_of_track' | 'off'>(() => {
     const st = AudioEngine.getSleepTimerState();
     if (st.mode === 'end_of_track') return 'end_of_track';
@@ -1264,6 +1284,186 @@ export const SettingsHubModal: React.FC<Props> = ({
                   </button>
                 </div>
 
+                {/* 1f. Private Offline Vault (Spotify-style app-internal hidden storage) */}
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/[0.06] to-white/[0.02] border border-emerald-400/20 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h5 className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>Private Offline Vault</span>
+                        <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                          APP-INTERNAL ONLY
+                        </span>
+                      </h5>
+                      <p className="text-[10.5px] text-white/55 mt-0.5 leading-relaxed">
+                        {offlineStats.readyCount} {offlineStats.readyCount === 1 ? 'song' : 'songs'} stored privately inside Lumen (
+                        {(offlineStats.totalBytes / (1024 * 1024)).toFixed(1)} MB) — hidden from device Files &amp; Music apps.
+                      </p>
+                    </div>
+                    <label className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-[11px] font-bold text-emerald-200 shrink-0 cursor-pointer">
+                      <span>Import Audio</span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const ab = await file.arrayBuffer();
+                          const cleanName = file.name.replace(/\.[^.]+$/, '');
+                          const [artistPart, titlePart] = cleanName.includes(' - ')
+                            ? cleanName.split(' - ', 2)
+                            : ['Personal Vault', cleanName];
+                          const res = await OfflineDownloadService.importBytesIntoPrivateVault({
+                            track: {
+                              id: `vault_${Date.now()}`,
+                              path: '',
+                              filename: file.name,
+                              title: (titlePart || cleanName).trim(),
+                              artist: (artistPart || 'Personal Vault').trim(),
+                              album: 'Offline Vault',
+                              duration: 0,
+                              artworkUrl: null,
+                              hasArtwork: false,
+                              streamUrl: '',
+                              addedAt: Date.now()
+                            },
+                            bytes: new Uint8Array(ab),
+                            format: file.type || 'audio/mpeg',
+                            qualityLabel: 'Original File'
+                          });
+                          setVaultToast(res.message);
+                          setTimeout(() => setVaultToast(null), 3000);
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {vaultToast && (
+                    <div className="text-[11px] text-emerald-300 font-medium px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/20">
+                      {vaultToast}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPersonalServerForm((v) => !v)}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-white/85 cursor-pointer"
+                    >
+                      {showPersonalServerForm ? 'Hide Personal Server' : 'Personal Server (Navidrome / Subsonic)'}
+                    </button>
+                    {personalServer.enabled && personalServer.baseUrl && (
+                      <span className="text-[10px] font-mono text-emerald-300/80">Connected: {personalServer.baseUrl}</span>
+                    )}
+                  </div>
+
+                  {showPersonalServerForm && (
+                    <div className="p-3 rounded-xl bg-black/35 border border-white/10 space-y-2">
+                      <input
+                        type="url"
+                        value={personalServer.baseUrl}
+                        onChange={(e) => setPersonalServer((p) => ({ ...p, baseUrl: e.target.value }))}
+                        placeholder="Server URL (e.g. https://music.yourdomain.com)"
+                        className="w-full px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs text-white placeholder-white/35 focus:outline-none focus:border-lumen-cyan"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={personalServer.username}
+                          onChange={(e) => setPersonalServer((p) => ({ ...p, username: e.target.value }))}
+                          placeholder="Username"
+                          className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs text-white placeholder-white/35 focus:outline-none focus:border-lumen-cyan"
+                        />
+                        <input
+                          type="password"
+                          value={personalServer.tokenOrPassword}
+                          onChange={(e) => setPersonalServer((p) => ({ ...p, tokenOrPassword: e.target.value }))}
+                          placeholder="Password / Token"
+                          className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs text-white placeholder-white/35 focus:outline-none focus:border-lumen-cyan"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <label className="flex items-center gap-2 text-[11px] text-white/75 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={personalServer.enabled}
+                            onChange={(e) => setPersonalServer((p) => ({ ...p, enabled: e.target.checked }))}
+                          />
+                          <span>Enable authorized offline downloads from this server</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            savePersonalServerConfig(personalServer);
+                            setVaultToast('Personal server settings saved');
+                            setTimeout(() => setVaultToast(null), 2500);
+                          }}
+                          className="px-3 py-1 rounded-lg bg-white text-black text-[11px] font-bold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {offlineRecords.filter((r) => r.state === 'ready').length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pt-1 border-t border-white/10">
+                      {offlineRecords
+                        .filter((r) => r.state === 'ready')
+                        .slice(0, 12)
+                        .map((rec) => (
+                          <div
+                            key={rec.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/10"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] font-bold text-white truncate">{rec.title}</div>
+                              <div className="text-[10px] text-white/45 truncate">
+                                {rec.artist} · {rec.qualityLabel}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  AudioEngine.playTrack(
+                                    {
+                                      id: rec.trackId,
+                                      path: '',
+                                      filename: rec.relativeFilePath,
+                                      title: rec.title,
+                                      artist: rec.artist,
+                                      album: rec.album || 'Offline Vault',
+                                      duration: rec.durationSec || 180,
+                                      artworkUrl: rec.artworkUrl || null,
+                                      hasArtwork: Boolean(rec.artworkUrl),
+                                      streamUrl: '',
+                                      addedAt: rec.createdAt || Date.now()
+                                    },
+                                    undefined,
+                                    'offline'
+                                  );
+                                  onClose();
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-lumen-cyan/20 text-lumen-cyan text-[10px] font-bold cursor-pointer"
+                              >
+                                Play
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void OfflineDownloadService.deleteOfflineRecord(rec.id)}
+                                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-rose-500/25 text-white/70 hover:text-rose-200 text-[10px] font-semibold cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+
                 {/* 2. Lumen AutoMix Intelligent Mixing & Gapless Playback */}
                 <div className="p-4 rounded-2xl bg-gradient-to-br from-white/[0.04] to-white/[0.015] border border-white/10 space-y-3.5">
                   <div className="flex items-center justify-between gap-3">
@@ -1293,15 +1493,16 @@ export const SettingsHubModal: React.FC<Props> = ({
                     </button>
                   </div>
 
-                  {/* Transition Style: Intelligent vs Smooth Mode */}
+                  {/* Transition Style: Smooth Crossfade vs DJ Transition vs Intelligent Mixing */}
                   <div className="space-y-1.5 pt-2 border-t border-white/10">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-white/50 block">
                       Transition Style
                     </span>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {([
-                        { id: 'intelligent', label: 'Intelligent Mode', desc: 'Cue points, beat sync, bass-swap EQ & phrase cuts' },
-                        { id: 'smooth', label: 'Smooth Mode', desc: 'Clean equal-loudness S-curve crossfade' }
+                        { id: 'smooth', label: 'Smooth Crossfade', desc: 'Clean equal-loudness S-curve fade' },
+                        { id: 'dj', label: 'DJ Transition', desc: 'Always DJ bass-swap, beat sync, HPF & echo' },
+                        { id: 'intelligent', label: 'Intelligent Mixing', desc: 'Adaptive cue points, beat sync & vocal care' }
                       ] as const).map((opt) => (
                         <button
                           key={opt.id}

@@ -19,16 +19,26 @@ interface Props {
   dominantColor: string;
 }
 
-const formatRelativeTime = (timestamp: number): string => {
+const formatSentDate = (timestamp: number): string => {
   if (!timestamp) return 'Recently';
-  const diff = Date.now() - timestamp;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  try {
+    const d = new Date(timestamp);
+    if (Number.isNaN(d.getTime())) return 'Recently';
+    const datePart = d.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+    const diffMs = Date.now() - timestamp;
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return `${datePart} · Just now`;
+    if (mins < 60) return `${datePart} · ${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${datePart} · ${hours}h ago`;
+    return datePart;
+  } catch {
+    return 'Recently';
+  }
 };
 
 export const SharedWithYouPanel: React.FC<Props> = ({
@@ -139,9 +149,12 @@ export const SharedWithYouPanel: React.FC<Props> = ({
                 </div>
               </button>
 
-              <span className="text-[10px] font-mono text-white/40 flex items-center gap-1">
-                <Clock className="w-3 h-3 text-white/30" />
-                <span>{formatRelativeTime(item.createdAt)}</span>
+              <span
+                className="text-[10px] font-mono text-white/50 flex items-center gap-1 shrink-0"
+                title={item.createdAt ? new Date(item.createdAt).toLocaleString() : undefined}
+              >
+                <Clock className="w-3 h-3 text-white/35" />
+                <span>{formatSentDate(item.createdAt)}</span>
               </span>
             </div>
 

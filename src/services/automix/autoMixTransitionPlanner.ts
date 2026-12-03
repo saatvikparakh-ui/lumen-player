@@ -320,7 +320,8 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     };
   }
 
-  // MODE A: INTELLIGENT DJ TRANSITION ENGINE
+  // MODE A / DJ MODE: INTELLIGENT OR FORCED DJ TRANSITION ENGINE
+  const isForcedDjMode = config.style === 'dj';
   const outConf = outgoingAnalysis?.tempoConfidence ?? 0;
   const inConf = incomingAnalysis?.tempoConfidence ?? 0;
 
@@ -390,14 +391,14 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
       totalScore: Number(Math.max(0, Math.min(1, pair.pairScore + strategyBias)).toFixed(3))
     });
 
-    // Candidate Strategy 1: Bass-Swap Transition (for rhythmic grooves with sub-bass weight & low vocal clash)
+    // Candidate Strategy 1: Bass-Swap Transition (for rhythmic grooves with sub-bass weight & low vocal clash, or forced DJ mode)
     const supportsDualRamp = Boolean(capabilities.djWorkletSupported || capabilities.platform === 'android');
     const midScoopDb = vocalRisk >= 0.42 ? -6.0 : vocalRisk >= 0.28 ? -3.5 : -1.5;
 
-    if (canBeatSync && bassHeavyOut && bassHeavyIn && vocalRisk < 0.56 && capabilities.dynamicEqCrossfade) {
-      const targetDur = genreHint === 'electronic_groove' ? 8.2 : 6.4;
+    if (canBeatSync && (isForcedDjMode || (bassHeavyOut && bassHeavyIn && vocalRisk < 0.56)) && capabilities.dynamicEqCrossfade) {
+      const targetDur = isForcedDjMode ? 7.6 : genreHint === 'electronic_groove' ? 8.2 : 6.4;
       const dur = Number(Math.max(2.2, Math.min(targetDur, maxSafeDur)).toFixed(2));
-      const sc = buildScores(genreHint === 'electronic_groove' ? 0.1 : 0.05);
+      const sc = buildScores(isForcedDjMode ? 0.18 : genreHint === 'electronic_groove' ? 0.1 : 0.05);
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, 'bass-swap'),
         strategy: 'bass-swap',
@@ -528,12 +529,13 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
       });
     }
 
-    // Candidate Strategy 3: Controlled Filter / Echo-Out (high vocal collision OR large tempo gap after clear phrase end)
-    if (vocalRisk >= 0.52 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 8 && hasReliableStructure)) {
-      const useEcho = capabilities.scheduledGainAutomation && (vocalRisk >= 0.55 || genreHint === 'hiphop_rhythm');
-      const dur = Number(Math.min(maxSafeDur, useEcho ? 2.1 : 2.6).toFixed(2));
+    // Candidate Strategy 3: Controlled Filter / Echo-Out (high vocal collision, large tempo gap, or forced DJ mode fallback)
+    if (isForcedDjMode || vocalRisk >= 0.52 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 8 && hasReliableStructure)) {
+      const useEcho = capabilities.scheduledGainAutomation && (isForcedDjMode || vocalRisk >= 0.55 || genreHint === 'hiphop_rhythm');
+      const dur = Number(Math.min(maxSafeDur, isForcedDjMode ? 4.2 : useEcho ? 2.1 : 2.6).toFixed(2));
       const strategy: MixStrategy = useEcho ? 'short-echo' : 'filter-blend';
-      const sc = buildScores(0.02);
+      const sc = buildScores(isForcedDjMode ? 0.14 : 0.02);
+      if (isForcedDjMode) sc.totalScore = Math.max(0.76, sc.totalScore);
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, strategy),
         strategy,

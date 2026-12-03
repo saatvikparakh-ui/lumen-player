@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   X,
@@ -21,6 +22,7 @@ import {
 import { Track } from '../../types/music';
 import { ArtistService, ArtistMetadata, AlbumMetadata } from '../../services/artistService';
 import { WatchSoundService } from '../../services/watchSoundService';
+import { OfflineDownloadService } from '../../services/offline/offlineDownloadService';
 
 interface Props {
   dominantColor: string;
@@ -158,6 +160,21 @@ export const MobileSearchView: React.FC<Props> = ({
     if (!hasQuery) return null;
     const q = query.trim().toLowerCase();
     const qNorm = q.replace(/[^a-z0-9]/g, '');
+    const isByArtist = /\s+by\s+/i.test(q);
+
+    // For "<song> by <artist>" queries, always surface the top-ranked matching track first
+    if (isByArtist && results.tracks[0]) {
+      return { kind: 'track' as const, data: results.tracks[0] };
+    }
+
+    // For short prefix queries (<= 4 chars), trust our taste-aware ranker so an obscure 3-letter
+    // song never hijacks the user's liked/taste prefix match 0.5s later
+    if (qNorm.length <= 4) {
+      if (results.tracks[0]) return { kind: 'track' as const, data: results.tracks[0] };
+      if (results.artists[0]) return { kind: 'artist' as const, data: results.artists[0] };
+      if (results.albums[0]) return { kind: 'album' as const, data: results.albums[0] };
+      return null;
+    }
 
     const exactArtist = results.artists.find(a => a.name.toLowerCase() === q || a.name.toLowerCase().replace(/[^a-z0-9]/g, '') === qNorm);
     if (exactArtist) return { kind: 'artist' as const, data: exactArtist };
@@ -742,23 +759,24 @@ export const MobileSearchView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* ACTION FEEDBACK TOAST */}
-      {actionToast && (
-        <div className="fixed top-[max(1.25rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[140] px-4 py-2 rounded-full bg-black/92 border border-white/20 text-xs font-semibold text-white shadow-2xl flex items-center gap-2 animate-fadeIn">
+      {/* ACTION FEEDBACK TOAST (Portaled above MiniPlayer & BottomNav) */}
+      {actionToast && typeof document !== 'undefined' && createPortal(
+        <div className="fixed top-[max(1.25rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[10025] px-4 py-2 rounded-full bg-black/92 border border-white/20 text-xs font-semibold text-white shadow-2xl flex items-center gap-2 animate-fadeIn">
           <Check className="w-3.5 h-3.5 text-emerald-400" />
           <span>{actionToast}</span>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* LIQUID GLASS TRACK ACTION SHEET (Play Next, Add to Queue, Add to Playlist, Save Offline) */}
-      {actionMenuTrack && (
+      {/* LIQUID GLASS TRACK ACTION SHEET (Portaled above MiniPlayer & BottomNav so options are never blocked) */}
+      {actionMenuTrack && typeof document !== 'undefined' && createPortal(
         <div
           onClick={() => setActionMenuTrack(null)}
-          className="fixed inset-0 z-[130] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-fadeIn"
+          className="fixed inset-0 z-[10015] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-fadeIn"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-white/20 p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-3 shadow-2xl"
+            className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-white/20 p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-3 shadow-2xl"
             style={{
               background: 'linear-gradient(155deg, rgba(24, 30, 48, 0.96) 0%, rgba(8, 10, 18, 0.98) 100%)'
             }}
@@ -832,27 +850,35 @@ export const MobileSearchView: React.FC<Props> = ({
 
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const t = actionMenuTrack;
                   setActionMenuTrack(null);
                   WatchSoundService.playTick(1.0);
                   if (onSaveOffline) {
                     onSaveOffline(t);
-                  } else {
-                    flashActionToast('Offline Save arrives in Phase 2 — authorized storage ready');
+                    return;
                   }
+                  const res = await OfflineDownloadService.downloadTrack(t);
+                  flashActionToast(res.message);
                 }}
                 className="w-full flex items-center justify-between p-3 rounded-2xl bg-white/[0.04] hover:bg-white/10 border border-white/10 text-left text-xs sm:text-sm font-semibold text-white active:scale-[0.98] transition-all cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   <Download className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span>Save Offline</span>
+                  <span>
+                    {OfflineDownloadService.isTrackAvailableOffline(actionMenuTrack)
+                      ? 'Saved in Offline Vault'
+                      : 'Save Offline (Private Vault)'}
+                  </span>
                 </span>
-                <span className="text-[10px] font-mono text-white/45">Phase 2</span>
+                <span className="text-[10px] font-mono text-emerald-300/80">
+                  {OfflineDownloadService.isTrackAvailableOffline(actionMenuTrack) ? 'Ready' : 'Private'}
+                </span>
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

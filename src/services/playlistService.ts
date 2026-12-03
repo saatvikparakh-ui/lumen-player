@@ -319,36 +319,60 @@ export class PlaylistService {
    */
   static addTrackToPlaylist(playlistId: string, track: Track): boolean {
     this.load();
-    const playlist = this.playlists.find(p => p.id === playlistId);
-    if (!playlist) return false;
+    const plIdx = this.playlists.findIndex(p => p.id === playlistId);
+    if (plIdx === -1 || !track) return false;
+    const playlist = this.playlists[plIdx];
 
-    const count = playlist.tracks.length;
-    const position = (count + 1) * 100;
+    // Prevent accidental duplicate adds when tapping rapidly
+    if (this.isTrackInPlaylist(playlistId, track)) {
+      return true;
+    }
+
+    const existingTracks = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+    const position = (existingTracks.length + 1) * 100;
     const curUser = FirebaseAuthService.getCurrentUser();
+    const safeId =
+      track.id && String(track.id).trim()
+        ? String(track.id)
+        : `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
     const enrichedTrack: Track = {
       ...track,
-      addedByUid: track.addedByUid || curUser?.uid,
+      id: safeId,
+      title: track.title || 'Unknown Title',
+      artist: track.artist || 'Unknown Artist',
+      addedByUid: track.addedByUid || curUser?.uid || undefined,
       addedByUsername: track.addedByUsername || curUser?.username || curUser?.displayName || 'listener'
     };
 
     // Guard against in-flight stale Firestore snapshots reverting this newly added song!
     const existingPending = this.pendingTrackAdds.get(playlistId)?.tracks || [];
     this.pendingTrackAdds.set(playlistId, {
-      tracks: [...existingPending.filter(t => String(t.id) !== String(enrichedTrack.id)), enrichedTrack],
-      expiresAt: Date.now() + 20000
+      tracks: [...existingPending.filter(t => String(t.id) !== safeId), enrichedTrack],
+      expiresAt: Date.now() + 25000
     });
     const pendingRem = this.pendingTrackRemovals.get(playlistId);
     if (pendingRem) {
-      pendingRem.trackIds.delete(String(enrichedTrack.id));
+      pendingRem.trackIds.delete(safeId);
     }
 
-    playlist.tracks = [...playlist.tracks, enrichedTrack];
-    playlist.updatedAt = Date.now();
+    // Immutably replace playlist object so React state & memoized views always re-render cleanly
+    const updatedPlaylist: CustomPlaylist = {
+      ...playlist,
+      tracks: [...existingTracks, enrichedTrack],
+      updatedAt: Date.now()
+    };
+    this.playlists = this.playlists.map((p, i) => (i === plIdx ? updatedPlaylist : p));
     this.saveLocal();
 
     const targetUid = this.currentUserId || localStorage.getItem('lumen_persistent_uid') || localStorage.getItem('lumen_guest_uid');
     if (targetUid) {
-      FirestoreService.addPlaylistTrack(targetUid, playlistId, enrichedTrack, position).catch(() => {});
+      // Ensure parent playlist doc exists in Firestore before/alongside writing the track sub-doc
+      FirestoreService.savePlaylistMeta(targetUid, updatedPlaylist)
+        .catch(() => {})
+        .finally(() => {
+          FirestoreService.addPlaylistTrack(targetUid, playlistId, enrichedTrack, position).catch(() => {});
+        });
     }
     return true;
   }

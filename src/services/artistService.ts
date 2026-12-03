@@ -3,6 +3,13 @@ import { StreamingService } from './streamingService';
 import { ApiClient } from './apiClient';
 import { LikedService } from './likedService';
 import { PlaylistService } from './playlistService';
+import { PreferenceService } from './preferenceService';
+import { RatingAndStatsService } from './ratingAndStatsService';
+import {
+  parseSearchQuery,
+  scoreTrackForSearch,
+  type SearchTasteContext
+} from './searchRankingLogic';
 import {
   ArtistIdentityContext,
   ArtistRankingProvider,
@@ -391,13 +398,16 @@ export class ArtistService {
    * Combines exact/prefix/token matching, personal library/like affinity, and anti-clutter penalties.
    */
   public static rankSearchResults(query: string, raw: CategorizedSearchResults): CategorizedSearchResults {
+    const parsed = parseSearchQuery(query);
     const q = (query || '').trim().toLowerCase();
     const qNorm = q.replace(/[^a-z0-9]/g, '');
     const qTokens = q.split(/\s+/).filter(Boolean);
 
-    // Gather user personal affinity sets in <0.5ms for Spotify-like personalization
+    // Gather user personal taste & affinity sets in <0.5ms for Spotify-like personalization
     const likedArtistSet = new Set<string>();
+    const favoriteArtistSet = new Set<string>();
     const likedTrackKeys = new Set<string>();
+    const ratedTrackKeys = new Set<string>();
     try {
       for (const t of LikedService.getLikedTracks()) {
         if (t.artist) likedArtistSet.add(t.artist.toLowerCase().trim());
@@ -409,13 +419,34 @@ export class ArtistService {
           if (t.title) likedTrackKeys.add(`${(t.artist || '').toLowerCase().trim()}::${t.title.toLowerCase().trim()}`);
         }
       }
+      const prefs = PreferenceService.getPreferences();
+      for (const fav of (prefs?.favoriteArtists || [])) {
+        if (fav) favoriteArtistSet.add(fav.toLowerCase().trim());
+      }
+      for (const entry of RatingAndStatsService.getAllRatedTracks()) {
+        if (entry.rating >= 7.0 && entry.track) {
+          if (entry.track.artist) likedArtistSet.add(entry.track.artist.toLowerCase().trim());
+          if (entry.track.title) {
+            ratedTrackKeys.add(
+              `${(entry.track.artist || '').toLowerCase().trim()}::${entry.track.title.toLowerCase().trim()}`
+            );
+          }
+        }
+      }
     } catch (_) {}
+
+    const tasteCtx: SearchTasteContext = {
+      likedTrackKeys,
+      likedArtistSet,
+      favoriteArtistSet,
+      ratedTrackKeys
+    };
 
     const scoreTextMatch = (text: string): number => {
       const low = (text || '').toLowerCase().trim();
       const norm = low.replace(/[^a-z0-9]/g, '');
       if (!low) return 0;
-      if (low === q || (qNorm && norm === qNorm)) return 150;
+      if (low === q || (qNorm && norm === qNorm)) return qNorm.length <= 4 ? 116 : 150;
       if (low.startsWith(q) || (qNorm && norm.startsWith(qNorm))) return 105;
       // Word-boundary prefix match (e.g. "lights" in "Blinding Lights")
       const words = low.split(/[\s\-()]+/).filter(Boolean);
@@ -425,30 +456,14 @@ export class ArtistService {
       return 0;
     };
 
-    // Deduplicate & score tracks
+    // Deduplicate & score tracks using taste-aware & "<title> by <artist>" precision scorer
     const dedupTracks = new Map<string, Track>();
     for (const t of raw.tracks) {
       const k = `${(t.artist || '').toLowerCase().trim()}::${(t.title || '').toLowerCase().trim()}`;
       if (!dedupTracks.has(k)) dedupTracks.set(k, t);
     }
     const rankedTracks = Array.from(dedupTracks.values()).sort((a, b) => {
-      const scoreTrack = (t: Track): number => {
-        const titleScore = scoreTextMatch(t.title);
-        const artistScore = scoreTextMatch(t.artist) * 0.82;
-        const comboScore = scoreTextMatch(`${t.title} ${t.artist}`) * 0.65;
-        let s = Math.max(titleScore, artistScore, comboScore);
-        // Personal affinity boost (user already likes/saved this song or artist)
-        const tk = `${(t.artist || '').toLowerCase().trim()}::${(t.title || '').toLowerCase().trim()}`;
-        if (likedTrackKeys.has(tk)) s += 38;
-        else if (likedArtistSet.has((t.artist || '').toLowerCase().trim())) s += 20;
-        // Penalize covers / karaoke / slowed / sped-up clutter unless explicitly searched
-        if (/\b(karaoke|tribute|sped up|slowed|8d audio|cover version)\b/i.test(t.title) && !/\b(karaoke|tribute|sped|slowed|cover)\b/i.test(q)) {
-          s -= 65;
-        }
-        if (t.artworkUrl) s += 5;
-        return s;
-      };
-      return scoreTrack(b) - scoreTrack(a);
+      return scoreTrackForSearch(b, parsed.rawQuery, tasteCtx) - scoreTrackForSearch(a, parsed.rawQuery, tasteCtx);
     });
 
     // Enrich artist portraits from top matched tracks/albums (zero extra network requests!)
@@ -525,10 +540,13 @@ export class ArtistService {
       return empty;
     }
 
-    // 1. 0ms Local Instant Hits
-    const acc: CategorizedSearchResults = this.searchInstantLocal(q);
+    const parsed = parseSearchQuery(q);
+    const providerQ = parsed.providerQuery;
+
+    // 1. 0ms Local Instant Hits (search with providerQ so "<title> by <artist>" matches local tracks too)
+    const acc: CategorizedSearchResults = this.searchInstantLocal(providerQ);
     if (acc.tracks.length > 0 || acc.artists.length > 0 || acc.albums.length > 0) {
-      onPartial(acc, false);
+      onPartial(this.rankSearchResults(q, acc), false);
     }
 
     let remaining = 3;
@@ -539,7 +557,7 @@ export class ArtistService {
     };
 
     // 2. Fire Songs, Artists, and Albums concurrently; emit immediately as EACH one resolves!
-    const pTracks = StreamingService.searchVerifiedTracks(q, signal)
+    const pTracks = StreamingService.searchVerifiedTracks(providerQ, signal)
       .then((list) => {
         if (list.length > 0) acc.tracks = [...list, ...acc.tracks];
       })
@@ -549,7 +567,7 @@ export class ArtistService {
         emit();
       });
 
-    const pArtists = this.searchArtists(q, signal)
+    const pArtists = this.searchArtists(parsed.isByArtistQuery ? parsed.artistQuery : providerQ, signal)
       .then((list) => {
         if (list.length > 0) acc.artists = [...list, ...acc.artists];
       })
@@ -559,7 +577,7 @@ export class ArtistService {
         emit();
       });
 
-    const pAlbums = this.searchAlbums(q, signal)
+    const pAlbums = this.searchAlbums(providerQ, signal)
       .then((list) => {
         if (list.length > 0) acc.albums = [...list, ...acc.albums];
       })

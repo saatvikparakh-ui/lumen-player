@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.1.0",
-  "webBundleVersion": "2.1.0",
-  "minNativeVersionCode": 22,
+  "appVersion": "2.1.1",
+  "webBundleVersion": "2.1.1",
+  "minNativeVersionCode": 23,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "67cfcb4b911196797f39a801187de528970193bb618a186a008df663f51b8888",
+  "webBundleSha256": "67493272e2d1cdedb847036c93f89db7b80b9aaadf673cf29201c4348afdbfa9",
   "androidNative": {
-    "versionCode": 22,
-    "versionName": "2.1.0",
+    "versionCode": 23,
+    "versionName": "2.1.1",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "684bf12b272d2e2570153b0bf24db2a955f19c21117fb47731a8d794dcdfc761",
-    "releaseNotes": "Lumen v2.1.0 — Sample-accurate DJ AudioWorklet engine (<1ms beat lock, ±10% dual-deck tempo ramp, 3-band bass-swap isolator, outro beat-looping & dub echo), Android Exact-Sync ±10% Sonic AutoMix, zero-waste audio caching, and new dismissible What's New & First-Time App Guide popups."
+    "apkSha256": "768c0ffba9dbbfe1fbc9dcea88de7dc4739a41aa5a73d48036b6ae3dfc788fa3",
+    "releaseNotes": "Lumen v2.1.1 — 3 AutoMix modes (Smooth Crossfade, DJ Transition, Intelligent Mixing), restored 320 kbps default sound, Spotify-style App-Private Offline Vault (hidden from device files), Call Out My Name studio fix, Add-to-Playlist fix, bottom-sheet z-index fix, smarter search ranking, and friend share sent dates."
   },
   "windows": {
-    "version": "2.1.0",
+    "version": "2.1.1",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "e6c11b1b667985e5cac2a53ab29a46aa59e63844562496b089fc80e3ef063c77",
-    "releaseNotes": "Lumen v2.1.0 — Sample-accurate DJ AudioWorklet engine (<1ms beat lock, ±10% dual-deck tempo ramp, 3-band bass-swap isolator, outro beat-looping & dub echo), Android Exact-Sync ±10% Sonic AutoMix, zero-waste audio caching, and new dismissible What's New & First-Time App Guide popups."
+    "installerSha256": "14a43ac0d7b2b77533187be9fdee8434446c30b17b5bfcd6381c6172bdfdbed9",
+    "releaseNotes": "Lumen v2.1.1 — 3 AutoMix modes (Smooth Crossfade, DJ Transition, Intelligent Mixing), restored 320 kbps default sound, Spotify-style App-Private Offline Vault (hidden from device files), Call Out My Name studio fix, Add-to-Playlist fix, bottom-sheet z-index fix, smarter search ranking, and friend share sent dates."
   },
-  "releaseNotes": "Lumen v2.1.0 — Sample-accurate DJ AudioWorklet engine (<1ms beat lock, ±10% dual-deck tempo ramp, 3-band bass-swap isolator, outro beat-looping & dub echo), Android Exact-Sync ±10% Sonic AutoMix, zero-waste audio caching, and new dismissible What's New & First-Time App Guide popups.",
-  "publishedAt": "2026-12-02T16:30:00.000Z"
+  "releaseNotes": "Lumen v2.1.1 — 3 AutoMix modes (Smooth Crossfade, DJ Transition, Intelligent Mixing), restored 320 kbps default sound, Spotify-style App-Private Offline Vault (hidden from device files), Call Out My Name studio fix, Add-to-Playlist fix, bottom-sheet z-index fix, smarter search ranking, and friend share sent dates.",
+  "publishedAt": "2026-12-03T11:50:00.000Z"
 }

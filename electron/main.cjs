@@ -1144,6 +1144,92 @@ ipcMain.handle('ota:installUpdate', () => {
   return { ok: true };
 });
 
+// ==========================================
+// APP-PRIVATE OFFLINE VAULT (HIDDEN FROM PUBLIC DEVICE FILES)
+// ==========================================
+function resolveVaultPath(relativePath) {
+  const root = path.join(app.getPath('userData'), 'lumen_offline_vault');
+  const safeRel = String(relativePath || '')
+    .replace(/\\/g, '/')
+    .replace(/\.\./g, '')
+    .replace(/^\/+/, '');
+  const full = path.resolve(root, safeRel);
+  if (!full.startsWith(path.resolve(root))) {
+    throw new Error('Invalid vault path');
+  }
+  return { root, full };
+}
+
+ipcMain.handle('vault:saveBytes', async (_event, payload) => {
+  try {
+    const { relativePath, bytes } = payload || {};
+    if (!relativePath || !bytes) return { ok: false, error: 'Missing path or bytes' };
+    const buf = Buffer.from(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes);
+    if (buf.byteLength < 4096) {
+      return { ok: false, error: 'Transfer too small or incomplete' };
+    }
+    const { full } = resolveVaultPath(relativePath);
+    const dir = path.dirname(full);
+    fs.mkdirSync(dir, { recursive: true });
+    const partPath = `${full}.part`;
+    fs.writeFileSync(partPath, buf);
+    const stat = fs.statSync(partPath);
+    if (stat.size !== buf.byteLength) {
+      try { fs.unlinkSync(partPath); } catch (_) {}
+      return { ok: false, error: 'Atomic size verification failed' };
+    }
+    fs.renameSync(partPath, full);
+    return { ok: true, byteLength: buf.byteLength };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Vault write failed' };
+  }
+});
+
+ipcMain.handle('vault:readBytes', async (_event, payload) => {
+  try {
+    const { relativePath } = payload || {};
+    const { full } = resolveVaultPath(relativePath);
+    if (!fs.existsSync(full)) return { ok: false, error: 'Not found' };
+    const buf = fs.readFileSync(full);
+    return { ok: true, bytes: buf, byteLength: buf.byteLength };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Vault read failed' };
+  }
+});
+
+ipcMain.handle('vault:deleteFile', async (_event, payload) => {
+  try {
+    const { relativePath } = payload || {};
+    const { full } = resolveVaultPath(relativePath);
+    try { if (fs.existsSync(full)) fs.unlinkSync(full); } catch (_) {}
+    try { if (fs.existsSync(`${full}.part`)) fs.unlinkSync(`${full}.part`); } catch (_) {}
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Vault delete failed' };
+  }
+});
+
+ipcMain.handle('vault:cleanupPartials', async () => {
+  try {
+    const root = path.join(app.getPath('userData'), 'lumen_offline_vault');
+    if (!fs.existsSync(root)) return { ok: true, removed: 0 };
+    let removed = 0;
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (entry.name.endsWith('.part')) {
+          try { fs.unlinkSync(p); removed++; } catch (_) {}
+        }
+      }
+    };
+    walk(root);
+    return { ok: true, removed };
+  } catch {
+    return { ok: false, removed: 0 };
+  }
+});
+
 // App Lifecycle
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);

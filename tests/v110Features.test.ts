@@ -19,6 +19,10 @@ import {
   determineLaunchGuideMode,
   dismissLaunchGuidePermanently
 } from '../src/data/releaseNotes.ts';
+import {
+  parseSearchQuery,
+  scoreTrackForSearch
+} from '../src/services/searchRankingLogic.ts';
 
 test('Guess the Song: clampClipWindow enforces <= 30s and bounds within track duration', () => {
   const normal = clampClipWindow(90, 210, 30);
@@ -193,4 +197,51 @@ test('Release & First-Time Guide: smart split and permanent X dismissal per vers
   // Clicking X dismisses permanently for 2.2.0
   dismissLaunchGuidePermanently('2.2.0', store);
   assert.equal(determineLaunchGuideMode('2.2.0', store), null);
+});
+
+test('Search Ranking: short 3-letter prefix respects user taste over obscure exact title, and parses "<song> by <artist>"', () => {
+  const taste = {
+    likedTrackKeys: new Set(['artist alpha::horizon glow']),
+    likedArtistSet: new Set(['artist alpha']),
+    favoriteArtistSet: new Set(['artist alpha']),
+    ratedTrackKeys: new Set<string>()
+  };
+
+  // Short 3-letter prefix "hor": user's liked/favorite track "Horizon Glow" beats obscure exact song "Hor"
+  const scoreLikedPrefix = scoreTrackForSearch(
+    { id: '1', title: 'Horizon Glow', artist: 'Artist Alpha', duration: 210, artworkUrl: 'a.jpg', streamUrl: '' } as any,
+    'hor',
+    taste
+  );
+  const scoreObscureExact = scoreTrackForSearch(
+    { id: '2', title: 'Hor', artist: 'Random Unknown', duration: 180, artworkUrl: 'b.jpg', streamUrl: '' } as any,
+    'hor',
+    taste
+  );
+  assert.ok(scoreLikedPrefix > scoreObscureExact, `Expected taste prefix (${scoreLikedPrefix}) > obscure exact (${scoreObscureExact})`);
+
+  // "<song> by <artist>" query parsing strips "by" for providers and ranks exact/partial matches by that artist first
+  const parsedExact = parseSearchQuery('Midnight Drive by Neon Wave');
+  assert.equal(parsedExact.isByArtistQuery, true);
+  assert.equal(parsedExact.titleQuery, 'Midnight Drive');
+  assert.equal(parsedExact.artistQuery, 'Neon Wave');
+  assert.equal(parsedExact.providerQuery, 'Midnight Drive Neon Wave');
+
+  const emptyTaste = {
+    likedTrackKeys: new Set<string>(),
+    likedArtistSet: new Set<string>(),
+    favoriteArtistSet: new Set<string>(),
+    ratedTrackKeys: new Set<string>()
+  };
+  const sExactMatch = scoreTrackForSearch(
+    { id: '3', title: 'Midnight Drive', artist: 'Neon Wave', duration: 200, artworkUrl: 'c.jpg', streamUrl: '' } as any,
+    'Midnight by Neon Wave',
+    emptyTaste
+  );
+  const sWrongArtist = scoreTrackForSearch(
+    { id: '4', title: 'Midnight', artist: 'Other Band', duration: 200, artworkUrl: 'd.jpg', streamUrl: '' } as any,
+    'Midnight by Neon Wave',
+    emptyTaste
+  );
+  assert.ok(sExactMatch > sWrongArtist, `Expected artist+partial title (${sExactMatch}) > wrong artist exact title (${sWrongArtist})`);
 });

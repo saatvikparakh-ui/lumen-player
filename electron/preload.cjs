@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('lumenAPI', {
   getAudioUrl: (filePath) => ipcRenderer.invoke('audio:getUrl', filePath),
   getArtworkUrl: (filePath) => ipcRenderer.invoke('artwork:getUrl', filePath),
   fetchAudioBuffer: (url, opts) => ipcRenderer.invoke('audio:fetchBuffer', { url, ...(opts || {}) }),
+
+  // App-Private Offline Vault (Spotify-style hidden internal storage, never in public device files)
+  vaultSaveBytes: (relativePath, bytes) => ipcRenderer.invoke('vault:saveBytes', { relativePath, bytes }),
+  vaultReadBytes: (relativePath) => ipcRenderer.invoke('vault:readBytes', { relativePath }),
+  vaultDeleteFile: (relativePath) => ipcRenderer.invoke('vault:deleteFile', { relativePath }),
+  vaultCleanupPartials: () => ipcRenderer.invoke('vault:cleanupPartials'),
   
   // Window Controls
   minimizeWindow: () => ipcRenderer.send('window:minimize'),

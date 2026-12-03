@@ -12,7 +12,7 @@ export interface DirectResolvedStream {
 }
 
 const SAAVN_DES_KEY = '38346591';
-const BANNED_PATTERNS = /\b(slowed|reverb|nightcore|sped\s*up|speed\s*up|speedup|karaoke|tribute|remix|mashup|lofi|instrumental)\b/i;
+const BANNED_PATTERNS = /\b(slowed|reverb|nightcore|sped\s*up|speed\s*up|speedup|karaoke|tribute|remix|mashup|lofi|instrumental|a\s*cap+el+a|acoustic|live|stripped|unplugged|demo|radio\s*edit)\b/i;
 
 function getPreferredStreamTier(): 'low' | 'balanced' | 'high' {
   const settings = loadPersistedAudioSettings();
@@ -23,10 +23,10 @@ function getPreferredStreamTier(): 'low' | 'balanced' | 'high' {
     const conn = (navigator as any)?.connection;
     if (conn?.saveData === true) return 'low';
   } catch (_) {}
-  if (settings.audioQuality === 'lossless') {
-    return 'high';
+  if (settings.audioQuality === 'balanced') {
+    return 'balanced';
   }
-  return 'balanced';
+  return 'high';
 }
 
 function cleanStringForMatch(str: string = ''): string {
@@ -174,7 +174,7 @@ export class ClientStreamResolver {
         const rawTokens = normTargetTitle.split(' ').filter(Boolean);
         const targetTitleTokens = rawTokens.length <= 2 ? rawTokens : rawTokens.filter(t => t.length > 1);
         const targetArtistTokens = normTargetArtist.split(' ').filter(t => t.length > 2);
-        const titleAllowsRemix = /remix|acoustic|live/i.test(title);
+        const titleAllowsRemix = /remix|acoustic|live|a\s*cap+el+a|stripped|unplugged|demo|instrumental/i.test(title);
 
         let match: any = null;
         let bestScore = -999;

@@ -21,6 +21,7 @@ import {
   LumenDjTransitionWorkletEngine,
   type ActiveDjWorkletSession
 } from './automix/djTransitionWorkletEngine';
+import { OfflineDownloadService } from './offline/offlineDownloadService';
 
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -623,7 +624,7 @@ export class AudioEngine {
   static async playTrack(
     track: Track,
     newQueue?: Track[],
-    playSource: 'user' | 'autoplay' = 'user'
+    playSource: 'user' | 'autoplay' | 'offline' = 'user'
   ): Promise<void> {
     this.init();
     this.setupAudioContext();
@@ -680,7 +681,7 @@ export class AudioEngine {
     if (this.currentTrack && !this.currentTrackLogged) {
       this.finishTrackTelemetry(this.currentTrack, 'skipped');
     }
-    this.currentTrackSource = playSource;
+    this.currentTrackSource = playSource === 'autoplay' ? 'autoplay' : 'user';
     if (playSource === 'user') {
       this.autoplayConsecutiveFailures = 0;
       this.queueGenerationId++;
@@ -753,24 +754,61 @@ export class AudioEngine {
     }
     this.isResolvingTrack = true;
 
-    // 2. Resolve playback source via provider-adapter architecture
-    let resolved: ResolvedPlayback;
-    try {
-      resolved = await PlaybackResolver.resolvePlayback(track);
-    } catch (err: any) {
-      console.warn('Playback resolution failed:', err);
-      resolved = {
-        streamUrl: track.streamUrl || track.previewUrl || '',
-        duration: track.duration || 180,
-        playbackType: 'full-stream',
-        isExplicitPreview: false,
-        providerName: 'Default',
-        error: err.message
-      };
-    } finally {
-      if (gen === this.playGenerationId) {
-        this.isResolvingTrack = false;
+    // 2. Resolve playback source:
+    // - If playing explicitly from Offline Vault OR device is offline, play directly from app-private vault
+    //   WITHOUT mutating track.streamUrl or calling network providers.
+    // - Otherwise, ordinary Play makes the EXACT same provider requests in the exact same order as before,
+    //   falling back to the private offline vault only if network resolution fails.
+    const isDeviceOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let resolved: ResolvedPlayback | null = null;
+    let playedFromPrivateVault = false;
+
+    if (playSource === 'offline' || isDeviceOffline) {
+      const vaultHit = await OfflineDownloadService.resolveOfflinePlaybackUrl(track).catch(() => null);
+      if (vaultHit) {
+        playedFromPrivateVault = true;
+        resolved = {
+          streamUrl: vaultHit.url,
+          duration: vaultHit.record.durationSec || track.duration || 180,
+          playbackType: 'local',
+          isExplicitPreview: false,
+          providerName: 'Lumen Private Vault'
+        };
       }
+    }
+
+    if (!resolved) {
+      try {
+        resolved = await PlaybackResolver.resolvePlayback(track);
+      } catch (err: any) {
+        console.warn('Playback resolution failed:', err);
+        const vaultFallback = await OfflineDownloadService.resolveOfflinePlaybackUrl(track).catch(() => null);
+        if (vaultFallback) {
+          playedFromPrivateVault = true;
+          resolved = {
+            streamUrl: vaultFallback.url,
+            duration: vaultFallback.record.durationSec || track.duration || 180,
+            playbackType: 'local',
+            isExplicitPreview: false,
+            providerName: 'Lumen Private Vault'
+          };
+        } else {
+          resolved = {
+            streamUrl: track.streamUrl || track.previewUrl || '',
+            duration: track.duration || 180,
+            playbackType: 'full-stream',
+            isExplicitPreview: false,
+            providerName: 'Default',
+            error: err.message
+          };
+        }
+      } finally {
+        if (gen === this.playGenerationId) {
+          this.isResolvingTrack = false;
+        }
+      }
+    } else if (gen === this.playGenerationId) {
+      this.isResolvingTrack = false;
     }
 
     // Abort if user already switched to a newer track or explicitly paused while resolving!
@@ -781,15 +819,18 @@ export class AudioEngine {
       return;
     }
 
-    track.streamUrl = resolved.streamUrl;
-    // CRITICAL: On main player, never play 30s audio previews (e.g. apple.com snippets) unless explicitly flagged
-    if (!track.isExplicitPreview && track.streamUrl && track.streamUrl.includes('apple.com')) {
-      const title = encodeURIComponent(track.title || '');
-      const artist = encodeURIComponent(track.artist || '');
-      const durationParam = track.duration > 0 ? `&duration=${Math.round(track.duration)}` : '';
-      track.streamUrl = ApiClient.resolveUrl(`/api/stream/resolve?title=${title}&artist=${artist}${durationParam}`);
+    // Never overwrite catalog track.streamUrl when playing from the app-private offline vault!
+    if (!playedFromPrivateVault) {
+      track.streamUrl = resolved.streamUrl;
+      // CRITICAL: On main player, never play 30s audio previews (e.g. apple.com snippets) unless explicitly flagged
+      if (!track.isExplicitPreview && track.streamUrl && track.streamUrl.includes('apple.com')) {
+        const title = encodeURIComponent(track.title || '');
+        const artist = encodeURIComponent(track.artist || '');
+        const durationParam = track.duration > 0 ? `&duration=${Math.round(track.duration)}` : '';
+        track.streamUrl = ApiClient.resolveUrl(`/api/stream/resolve?title=${title}&artist=${artist}${durationParam}`);
+      }
+      track.playbackType = resolved.playbackType;
     }
-    track.playbackType = resolved.playbackType;
     track.isExplicitPreview = resolved.isExplicitPreview;
     track.actualMediaDuration = resolved.duration;
     track.playbackError = resolved.error || null;
@@ -2010,6 +2051,7 @@ export class AudioEngine {
 
   static setActiveUser(uid: string | null): void {
     AutoplayService.setActiveUser(uid);
+    OfflineDownloadService.setActiveAccount(uid);
     this.autoplayQueue = [];
     this.queueGenerationId++;
     this.notifyQueueChange();

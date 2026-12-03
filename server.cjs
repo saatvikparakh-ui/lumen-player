@@ -201,7 +201,7 @@ async function safeFetchJson(url, options = {}, retries = 3) {
   return null;
 }
 
-const BANNED_AUDIO_REGEX = /\b(tribute|karaoke|piano dreamers|piano cover|guitar cover|instrumental cover|cover by|remake|lullaby|sound-alike|soundalike|originally performed by|acoustic session|slowed|reverb|speed\s*up|nightcore|8d\s*audio|remix\b|tiktok\s*version|mashup)\b/i;
+const BANNED_AUDIO_REGEX = /\b(tribute|karaoke|piano dreamers|piano cover|guitar cover|instrumental cover|cover by|remake|lullaby|sound-alike|soundalike|originally performed by|acoustic session|a\s*cap+el+a|stripped|unplugged|slowed|reverb|speed\s*up|nightcore|8d\s*audio|remix\b|tiktok\s*version|mashup)\b/i;
 const SKIT_OR_VIDEO_REGEX = /official\s+music\s+video|music\s+video|official\s+video|short\s+film|movie\s+version|\blive\b|live\s+at|acoustic|skit|dialogue|behind\s+the\s+scenes/i;
 const PURE_AUDIO_REGEX = /official\s+audio|\baudio\b|\btopic\b|auto-generated/i;
 
@@ -389,7 +389,7 @@ async function resolveVideoId(artist, title, expectedDuration = null) {
 
 const saavnTrackCache = new Map();
 
-const BANNED_SAAVN_REGEX = /\b(sped\s*up|speed\s*up|speedup|nightcore|slowed|reverb|remix|flip|cover|tribute|karaoke|instrumental|acoustic|live|mashup|lofi|dance\s*mix|workout)\b/i;
+const BANNED_SAAVN_REGEX = /\b(sped\s*up|speed\s*up|speedup|nightcore|slowed|reverb|remix|flip|cover|tribute|karaoke|instrumental|acoustic|live|a\s*cap+el+a|stripped|unplugged|demo|mashup|lofi|dance\s*mix|workout)\b/i;
 
 function cleanStringForMatch(str) {
   return (str || '')

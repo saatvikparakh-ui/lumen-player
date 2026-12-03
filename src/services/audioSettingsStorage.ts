@@ -34,14 +34,14 @@ export const DEFAULT_AUDIO_SETTINGS: PersistedAudioSettings = {
   isHiFiMode: true,
   isStudioClarity: true,
   isDataSaver: false,
-  audioQuality: 'balanced',
+  audioQuality: 'lossless',
   eqPreset: 'Flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 };
 
 const VALID_QUALITIES = new Set<AudioQualityProfile>(['opus', 'lossless', 'balanced']);
 const VALID_PRESETS = new Set<EQPresetName>(['Flat', 'Bass Boost', 'Rock', 'Jazz', 'Electronic', 'Vocal']);
-const VALID_STYLES = new Set<TransitionStyle>(['intelligent', 'smooth']);
+const VALID_STYLES = new Set<TransitionStyle>(['intelligent', 'dj', 'smooth']);
 
 export function sanitizeAudioSettings(raw: Partial<PersistedAudioSettings> | null | undefined): PersistedAudioSettings {
   const input = raw && typeof raw === 'object' ? raw : {};
