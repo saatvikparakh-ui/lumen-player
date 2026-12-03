@@ -302,8 +302,17 @@ class LumenStreamingQualityManagerClass {
   }
 
   updateNetworkState(next: LumenNetworkState): void {
+    const unchanged =
+      this.network.type === next.type &&
+      this.network.isMetered === next.isMetered &&
+      this.network.androidDataSaver === next.androidDataSaver &&
+      this.network.downlinkMbps === next.downlinkMbps &&
+      this.network.effectiveType === next.effectiveType;
+    if (unchanged) return;
     this.network = { ...next };
     LumenDataUsageMonitor.setNetworkContext(next.type, next.isMetered, next.androidDataSaver);
+    const decision = this.getDecision();
+    LumenDataUsageMonitor.setStreamBitrateKbps(decision.targetBitrateKbps);
     this.notify();
   }
 
@@ -321,6 +330,8 @@ class LumenStreamingQualityManagerClass {
     this.init();
     this.prefs = sanitizeSmartDataPrefs({ ...this.prefs, ...patch });
     this.savePrefs();
+    const decision = this.getDecision();
+    LumenDataUsageMonitor.setStreamBitrateKbps(decision.targetBitrateKbps);
     this.notify();
     return this.getPreferences();
   }
@@ -334,6 +345,10 @@ class LumenStreamingQualityManagerClass {
     }, 45000);
   }
 
+  /**
+   * Pure read-only policy evaluation — safe to call during React render without
+   * triggering state updates or subscriber notifications.
+   */
   getDecision(): QualitySelectionDecision {
     this.init();
     const now = Date.now();
@@ -348,7 +363,6 @@ class LumenStreamingQualityManagerClass {
       this.lastTier = decision.resolvedTier;
       this.lastTierChangeAt = now;
     }
-    LumenDataUsageMonitor.setStreamBitrateKbps(decision.targetBitrateKbps);
     return decision;
   }
 

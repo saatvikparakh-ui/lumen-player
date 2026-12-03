@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.2.0",
-  "webBundleVersion": "2.2.0",
+  "appVersion": "2.2.1",
+  "webBundleVersion": "2.2.1",
   "minNativeVersionCode": 24,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "7128a16bc3c17711c6d8b89083de9d6ec1a3cca145893f3736e4499d54d5ae4c",
+  "webBundleSha256": "9da12dab160ffb0592268e0e2d41c567d2f93d395e095bc98a180119d2fc1ceb",
   "androidNative": {
     "versionCode": 24,
-    "versionName": "2.2.0",
+    "versionName": "2.2.1",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "cdd725edfe3a5ef9e667bdb54930dd428865b4af0c80cecd1022eb8c7dc7cc5a",
-    "releaseNotes": "Lumen v2.2.0 — Smart Data Saver & Network Optimization Engine (Wi-Fi/Cellular quality profiles, Android ConnectivityManager + TrafficStats, responsive artwork, 5-min search cache), Open-Source Studio DJ Stack (Signalsmith Stretch + Essentia.js + Android LumenDjAudioProcessor), Pass the Aux Spotify Jam sync, exact AutoMix duration honor, Queue carousel search, and clickable multi-artist links."
+    "apkSha256": "9faacbc52bfa034d5d160d76b458dfde5f164ac74805241d60c34b0dae66a472",
+    "releaseNotes": "Lumen v2.2.1 — Fixed Settings crash on Android & Desktop, simplified What's New into plain everyday English, and added Spotify & YouTube Music playlist import to the Welcome Guide."
   },
   "windows": {
-    "version": "2.2.0",
+    "version": "2.2.1",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "b06c11a589fb280d43e05b3a202e6b0cebdb29c6f9d8bb6da72419ab44ad6fba",
-    "releaseNotes": "Lumen v2.2.0 — Smart Data Saver & Network Optimization Engine (Wi-Fi/Cellular quality profiles, Android ConnectivityManager + TrafficStats, responsive artwork, 5-min search cache), Open-Source Studio DJ Stack (Signalsmith Stretch + Essentia.js + Android LumenDjAudioProcessor), Pass the Aux Spotify Jam sync, exact AutoMix duration honor, Queue carousel search, and clickable multi-artist links."
+    "installerSha256": "d02582e68b8ca9724477307a469c07b613229435e91aa85241cf44c81c840534",
+    "releaseNotes": "Lumen v2.2.1 — Fixed Settings crash on Android & Desktop, simplified What's New into plain everyday English, and added Spotify & YouTube Music playlist import to the Welcome Guide."
   },
-  "releaseNotes": "Lumen v2.2.0 — Smart Data Saver & Network Optimization Engine (Wi-Fi/Cellular quality profiles, Android ConnectivityManager + TrafficStats, responsive artwork, 5-min search cache), Open-Source Studio DJ Stack (Signalsmith Stretch + Essentia.js + Android LumenDjAudioProcessor), Pass the Aux Spotify Jam sync, exact AutoMix duration honor, Queue carousel search, and clickable multi-artist links.",
-  "publishedAt": "2026-12-03T14:20:49.803Z"
+  "releaseNotes": "Lumen v2.2.1 — Fixed Settings crash on Android & Desktop, simplified What's New into plain everyday English, and added Spotify & YouTube Music playlist import to the Welcome Guide.",
+  "publishedAt": "2026-12-03T14:38:54.947Z"
 }

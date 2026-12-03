@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_SMART_DATA_PREFS,
+  LumenStreamingQualityManager,
   selectStreamingQualityPolicy,
   type LumenNetworkState
 } from '../src/services/network/streamingQualityManager.ts';
@@ -125,4 +126,20 @@ test('LumenDataUsageMonitor records transfers, cache hits, OS stats, and resets 
   const afterReset = LumenDataUsageMonitor.getSnapshot();
   assert.equal(afterReset.totalObservedBytes, 0);
   assert.equal(afterReset.requestCount, 0);
+});
+
+test('LumenStreamingQualityManager.getDecision() is pure and never emits during render (prevents React #301)', () => {
+  let emissions = 0;
+  const unsub = LumenDataUsageMonitor.subscribe(() => {
+    emissions++;
+  });
+  // Initial subscribe callback fires once
+  assert.equal(emissions, 1);
+
+  // Repeated getDecision() calls during render must NEVER emit
+  LumenStreamingQualityManager.getDecision();
+  LumenStreamingQualityManager.getDecision();
+  LumenStreamingQualityManager.getDecision();
+  assert.equal(emissions, 1);
+  unsub();
 });

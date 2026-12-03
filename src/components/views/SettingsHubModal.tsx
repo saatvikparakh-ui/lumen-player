@@ -426,7 +426,10 @@ export const SettingsHubModal: React.FC<Props> = ({
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
-  const activeQualityDecision = LumenStreamingQualityManager.getDecision();
+  const activeQualityDecision = React.useMemo(
+    () => LumenStreamingQualityManager.getDecision(),
+    [smartDataPrefs, networkState]
+  );
 
   // Taste Profile State
   const [prefs, setPrefs] = useState<UserPreferences>(() => PreferenceService.getPreferences());

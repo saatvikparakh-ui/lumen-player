@@ -59,6 +59,13 @@ class LumenDataUsageMonitorClass {
   private listeners = new Set<(snap: DataUsageSnapshot) => void>();
 
   setNetworkContext(type: string, isMetered: boolean, androidDataSaver: boolean): void {
+    if (
+      this.networkType === type &&
+      this.isMetered === isMetered &&
+      this.androidDataSaver === androidDataSaver
+    ) {
+      return;
+    }
     this.networkType = type;
     this.isMetered = isMetered;
     this.androidDataSaver = androidDataSaver;
@@ -66,12 +73,20 @@ class LumenDataUsageMonitorClass {
   }
 
   setOsTrafficStats(rxBytes: number | null, txBytes: number | null): void {
-    this.osUidRxBytes = typeof rxBytes === 'number' && rxBytes >= 0 ? rxBytes : null;
-    this.osUidTxBytes = typeof txBytes === 'number' && txBytes >= 0 ? txBytes : null;
+    const nextRx = typeof rxBytes === 'number' && rxBytes >= 0 ? rxBytes : null;
+    const nextTx = typeof txBytes === 'number' && txBytes >= 0 ? txBytes : null;
+    if (this.osUidRxBytes === nextRx && this.osUidTxBytes === nextTx) {
+      return;
+    }
+    this.osUidRxBytes = nextRx;
+    this.osUidTxBytes = nextTx;
     this.emit();
   }
 
   setStreamBitrateKbps(kbps: number | null): void {
+    if (this.currentStreamBitrateKbps === kbps) {
+      return;
+    }
     this.currentStreamBitrateKbps = kbps;
     this.emit();
   }
