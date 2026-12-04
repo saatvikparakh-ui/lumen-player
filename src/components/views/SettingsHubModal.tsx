@@ -79,6 +79,7 @@ import {
   LumenDataUsageMonitor,
   type DataUsageSnapshot
 } from '../../services/network/dataUsageMonitor';
+import { useSuppressMiniPlayer } from '../../services/uiOverlayRegistry';
 
 interface Props {
   isOpen: boolean;
@@ -110,6 +111,7 @@ export const SettingsHubModal: React.FC<Props> = ({
   onOpenTvBeam,
   onOpenReleaseGuide
 }) => {
+  useSuppressMiniPlayer(isOpen, 'settings-hub-modal');
   if (!isOpen) return null;
 
   const { 

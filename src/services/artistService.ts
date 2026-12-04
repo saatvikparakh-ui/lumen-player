@@ -740,7 +740,13 @@ export class ArtistService {
     });
 
     const cachedEntry = this.readV2Cache(cacheKey);
-    if (!options.forceRefresh && cachedEntry?.isFresh) {
+    const cachedHasReleases = Boolean(
+      cachedEntry &&
+      ((cachedEntry.result.albums?.length || 0) > 0 ||
+        (cachedEntry.result.singles?.length || 0) > 0 ||
+        (cachedEntry.result.collabs?.length || 0) > 0)
+    );
+    if (!options.forceRefresh && cachedEntry?.isFresh && cachedHasReleases) {
       return cachedEntry.result;
     }
 
@@ -875,8 +881,14 @@ export class ArtistService {
       let itunesArtistId: string | null = null;
 
       try {
-        // Carry numeric iTunes artistId directly if provided (e.g. artist_479756766)
-        const numericCarried = (options.artistId || '').match(/^(?:artist_itunes_|artist_)?(\d{5,})$/)?.[1] || null;
+        // Carry numeric iTunes artistId ONLY when provider is explicitly iTunes (never send JioSaavn numeric IDs to iTunes!)
+        const rawArtistId = options.artistId || '';
+        const isExplicitItunes =
+          options.provider === 'itunes' ||
+          /^artist_itunes_|^itunes_/i.test(rawArtistId);
+        const numericCarried = isExplicitItunes
+          ? rawArtistId.match(/^(?:artist_itunes_|itunes_|artist_)?(\d{5,})$/)?.[1] || null
+          : null;
         let resolvedItunesId = numericCarried;
 
         if (!resolvedItunesId) {
@@ -982,6 +994,37 @@ export class ArtistService {
         console.warn('[ArtistService] Apple Music catalog lookup notice:', e?.message || e);
       }
 
+      // Fallback when iTunes lookup returns 0 releases (rate limit, CORS, or unmapped artist ID):
+      // Query combined iTunes + JioSaavn album search and filter cleanly to this artist.
+      if (albums.length === 0 && singles.length === 0 && collabs.length === 0 && !signal?.aborted) {
+        try {
+          const fallbackAlbums = await ArtistService.searchAlbums(cleanName, signal);
+          const normArtist = cleanName.toLowerCase().trim();
+          const seenFallback = new Set<string>();
+          for (const alb of fallbackAlbums) {
+            const albArtist = (alb.artist || '').toLowerCase();
+            if (!albArtist.includes(normArtist) && !normArtist.includes(albArtist)) continue;
+            const normTitle = (alb.title || '').toLowerCase().replace(/\[.+?\]|\(.+?\)/g, '').trim();
+            if (!normTitle || seenFallback.has(normTitle)) continue;
+            seenFallback.add(normTitle);
+
+            const isSingle =
+              (alb.trackCount || 0) > 0 && (alb.trackCount || 0) < 6 ||
+              /-\s*(single|ep)\b/i.test(alb.title || '');
+            const item: AlbumMetadata = {
+              ...alb,
+              releaseType: isSingle ? 'single' : 'album'
+            };
+            if (isSingle) singles.push(item);
+            else albums.push(item);
+          }
+          albums.sort((a, b) => (b.year || 0) - (a.year || 0));
+          singles.sort((a, b) => (b.year || 0) - (a.year || 0));
+        } catch (e: any) {
+          if (e?.name === 'AbortError') throw e;
+        }
+      }
+
       return { albums, singles, collabs, catalogTracks, itunesArtistId };
     })();
 
@@ -995,6 +1038,39 @@ export class ArtistService {
     const catalogRaw = catalogSettled.status === 'fulfilled'
       ? catalogSettled.value
       : { albums: [], singles: [], collabs: [], catalogTracks: [], itunesArtistId: null };
+
+    // Final safety net: if external album APIs returned 0 releases (e.g. network/rate-limit),
+    // synthesize unique albums directly from the artist's verified popular tracks so Albums never shows (0).
+    if (
+      catalogRaw.albums.length === 0 &&
+      catalogRaw.singles.length === 0 &&
+      rankingRaw?.rawTracks &&
+      rankingRaw.rawTracks.length > 0
+    ) {
+      const seenDerived = new Map<string, AlbumMetadata>();
+      for (const tr of rankingRaw.rawTracks) {
+        const albTitle = (tr.album || '').trim();
+        if (!albTitle || albTitle.toLowerCase() === 'single' || albTitle.toLowerCase() === 'unknown album') continue;
+        const key = albTitle.toLowerCase().replace(/\[.+?\]|\(.+?\)/g, '').trim();
+        if (!key) continue;
+        const existing = seenDerived.get(key);
+        if (existing) {
+          existing.trackCount = (existing.trackCount || 1) + 1;
+          if (!existing.artworkUrl && tr.artworkUrl) existing.artworkUrl = tr.artworkUrl;
+        } else {
+          seenDerived.set(key, {
+            id: `derived_alb_${key.replace(/[^a-z0-9]/g, '_').slice(0, 32)}`,
+            title: albTitle,
+            artist: cleanName,
+            year: null,
+            trackCount: 1,
+            artworkUrl: tr.artworkUrl || null,
+            releaseType: 'album'
+          });
+        }
+      }
+      catalogRaw.albums.push(...Array.from(seenDerived.values()));
+    }
 
     // Build honest ranking model
     let structuredRanking: StructuredArtistRankingResult;

@@ -718,6 +718,77 @@ class SupabaseServiceClass {
     this.broadcastToChannel(`aux:${roomId}`, 'aux:track', { track, senderId }).catch(() => {});
   }
 
+  /**
+   * Persists the latest Pass the Aux session snapshot to Supabase Postgres (`song_shares`)
+   * AND broadcasts it to the room channel + every participant's personal channel so
+   * newly added tracks and playlists ALWAYS appear on all devices in real time.
+   */
+  public async upsertAuxRoomState(session: any): Promise<boolean> {
+    if (!session?.id) return false;
+    const client = this.getClient();
+    if (!client) return false;
+
+    const roomDocId = `aux_room_${session.id}`;
+    // 1. Broadcast to room, global social, and each participant's personal user channels
+    const channels = new Set<string>([`aux:${session.id}`, 'lumen:social']);
+    if (Array.isArray(session.participants)) {
+      for (const p of session.participants) {
+        if (p?.userId) channels.add(`user:${p.userId}`);
+        if (p?.username) {
+          const cleanU = String(p.username).toLowerCase().replace(/^@/, '').trim();
+          if (cleanU) channels.add(`user:${cleanU}`);
+        }
+      }
+    }
+    channels.forEach((ch) => {
+      this.broadcastToChannel(ch, 'aux:session_update', session).catch(() => {});
+    });
+
+    // 2. Persist snapshot in Supabase `song_shares` table so late joiners & flaky networks always converge
+    try {
+      await client.from('song_shares').upsert(
+        {
+          id: roomDocId,
+          sender_id: session.hostUserId || 'aux',
+          sender_username: session.hostUsername || 'host',
+          sender_display_name: session.hostDisplayName || 'Host',
+          recipient_id: session.id,
+          recipient_username: session.id,
+          type: 'aux_room',
+          session_id: session.id,
+          session_title: session.title || 'Pass the Aux',
+          session,
+          read: true,
+          created_at: new Date(session.updatedAt || Date.now()).toISOString()
+        },
+        { onConflict: 'id' }
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Fetches the latest persisted Pass the Aux room snapshot from Supabase Postgres.
+   */
+  public async fetchAuxRoomState(sessionId: string): Promise<any | null> {
+    if (!sessionId) return null;
+    const client = this.getClient();
+    if (!client) return null;
+    try {
+      const { data, error } = await client
+        .from('song_shares')
+        .select('session')
+        .eq('id', `aux_room_${sessionId}`)
+        .maybeSingle();
+      if (error || !data) return null;
+      return (data as any).session || null;
+    } catch {
+      return null;
+    }
+  }
+
   // =========================================================================
   // 3. SONG SHARING, ALBUM CLUB INVITES & FRIEND REQUESTS (<50ms delivery)
   // =========================================================================

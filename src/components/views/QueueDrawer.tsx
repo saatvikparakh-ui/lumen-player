@@ -28,6 +28,7 @@ import { StreamingService } from '../../services/streamingService';
 import { ArtistService } from '../../services/artistService';
 import { WatchSoundService } from '../../services/watchSoundService';
 import { CoverImage } from '../common/CoverImage';
+import { useSuppressMiniPlayer } from '../../services/uiOverlayRegistry';
 
 interface Props {
   isOpen: boolean;
@@ -60,6 +61,8 @@ export const QueueDrawer: React.FC<Props> = ({
   const [viewMode, setViewMode] = useState<'queue' | 'addSongs'>('queue');
   const [draggedPriorityIdx, setDraggedPriorityIdx] = useState<number | null>(null);
   const [draggedContextIdx, setDraggedContextIdx] = useState<number | null>(null);
+
+  useSuppressMiniPlayer(isOpen, 'queue-drawer-modal');
   
   // Carousel state
   const [suggestedPool, setSuggestedPool] = useState<Track[]>([]);

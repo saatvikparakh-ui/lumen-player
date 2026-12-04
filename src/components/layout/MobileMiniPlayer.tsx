@@ -8,6 +8,7 @@ import { RatingAndStatsService } from '../../services/ratingAndStatsService';
 import { MixNextButton } from '../common/MixNextButton';
 import { MixNextStatusHud } from '../common/MixNextStatusHud';
 import { ArtistLinks } from '../common/ArtistLinks';
+import { useIsMiniPlayerSuppressed } from '../../services/uiOverlayRegistry';
 
 interface Props {
   currentTrack: Track | null;
@@ -35,6 +36,46 @@ export const MobileMiniPlayer: React.FC<Props> = ({
   const [isRatingOpen, setIsRatingOpen] = useState(false);
   const [ratingScore, setRatingScore] = useState<number>(8.0);
   const [currentSongRating, setCurrentSongRating] = useState<string | null>(null);
+  const isSuppressed = useIsMiniPlayerSuppressed();
+
+  // Universal Device Auto-Calibration: measure actual rendered MobileBottomNav + viewport width
+  // so the mini player docks cleanly on every Android/iOS device (3-button nav, gesture bar, compact/tall screens).
+  const [calibratedBottomPx, setCalibratedBottomPx] = useState<number | null>(null);
+  const [isNarrowPhone, setIsNarrowPhone] = useState<boolean>(
+    typeof window !== 'undefined' ? window.innerWidth <= 375 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const recalibrate = () => {
+      setIsNarrowPhone(window.innerWidth <= 375);
+      const navEl = document.querySelector('[data-lumen-mobile-nav="true"]') as HTMLElement | null;
+      if (isNavVisible && navEl) {
+        const rect = navEl.getBoundingClientRect();
+        if (rect.height > 20 && rect.top > 0) {
+          const distFromBottom = Math.max(0, window.innerHeight - rect.top);
+          // Dock 10px above the top edge of the actual rendered bottom nav bar
+          setCalibratedBottomPx(Math.round(distFromBottom + 10));
+          return;
+        }
+      }
+      setCalibratedBottomPx(null);
+    };
+
+    recalibrate();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recalibrate) : null;
+    const navEl = document.querySelector('[data-lumen-mobile-nav="true"]');
+    if (ro && navEl) ro.observe(navEl);
+    window.addEventListener('resize', recalibrate);
+    window.visualViewport?.addEventListener('resize', recalibrate);
+    const t = window.setTimeout(recalibrate, 250);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', recalibrate);
+      window.visualViewport?.removeEventListener('resize', recalibrate);
+      window.clearTimeout(t);
+    };
+  }, [isNavVisible, isSuppressed]);
 
   useEffect(() => {
     const unsub = AudioEngine.onTimeUpdate((time, dur) => {
@@ -73,7 +114,20 @@ export const MobileMiniPlayer: React.FC<Props> = ({
     return () => unsub();
   }, [currentTrack?.id]);
 
-  if (!currentTrack) return null;
+  if (!currentTrack || isSuppressed) return null;
+
+  const miniBottomStyle =
+    calibratedBottomPx !== null
+      ? `${calibratedBottomPx}px`
+      : isNavVisible
+        ? 'calc(84px + env(safe-area-inset-bottom, 8px))'
+        : 'calc(18px + env(safe-area-inset-bottom, 8px))';
+  const hudBottomStyle =
+    calibratedBottomPx !== null
+      ? `${calibratedBottomPx + 68}px`
+      : isNavVisible
+        ? 'calc(152px + env(safe-area-inset-bottom, 8px))'
+        : 'calc(86px + env(safe-area-inset-bottom, 8px))';
 
   const actualDur = currentTrack.actualMediaDuration || duration || currentTrack.duration || 100;
   const progressPercent = Math.min(100, Math.max(0, (currentTime / actualDur) * 100));
@@ -121,11 +175,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
       {!isRatingOpen && (
         <div
           className="fixed left-3.5 right-3.5 max-w-sm mx-auto z-[68] pointer-events-none"
-          style={{
-            bottom: isNavVisible
-              ? 'calc(152px + env(safe-area-inset-bottom, 8px))'
-              : 'calc(86px + env(safe-area-inset-bottom, 8px))'
-          }}
+          style={{ bottom: hudBottomStyle }}
         >
           <MixNextStatusHud dominantColor={dominantColor} compact />
         </div>
@@ -137,9 +187,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
           onClick={(e) => e.stopPropagation()}
           className="fixed left-3.5 right-3.5 max-w-sm mx-auto z-[70] rounded-[26px] bg-gradient-to-b from-neutral-900/98 via-neutral-950/98 to-black/98 backdrop-blur-3xl border border-white/25 p-4 select-none shadow-2xl transition-all duration-200"
           style={{
-            bottom: isNavVisible
-              ? 'calc(152px + env(safe-area-inset-bottom, 8px))'
-              : 'calc(86px + env(safe-area-inset-bottom, 8px))',
+            bottom: hudBottomStyle,
             boxShadow: `0 25px 60px rgba(0,0,0,0.95), 0 0 35px -8px ${dominantColor}50, inset 0 1px 1.5px rgba(255,255,255,0.3)`
           }}
         >
@@ -257,12 +305,10 @@ export const MobileMiniPlayer: React.FC<Props> = ({
         role="button"
         tabIndex={0}
         aria-label="Open Playlist / Player Deck"
-        className="fixed left-3.5 right-3.5 max-w-sm mx-auto z-50 rounded-[26px] bg-gradient-to-b from-white/[0.18] via-white/[0.07] to-black/80 backdrop-blur-3xl border-t border-l border-white/35 border-r border-b border-white/15 px-3.5 py-2.5 shadow-2xl flex items-center justify-between cursor-pointer active:scale-[0.98] overflow-hidden select-none transition-all duration-300 ease-out"
+        className={`fixed left-3 right-3 max-w-md mx-auto z-40 rounded-[24px] bg-gradient-to-b from-[#161924]/92 via-[#0E1119]/95 to-black/96 backdrop-blur-3xl border border-white/20 ${isNarrowPhone ? 'px-2.5 py-2' : 'px-3 py-2.5'} shadow-2xl flex items-center justify-between cursor-pointer active:scale-[0.98] overflow-hidden select-none transition-all duration-300 ease-out`}
         style={{
-          bottom: isNavVisible
-            ? 'calc(84px + env(safe-area-inset-bottom, 8px))'
-            : 'calc(18px + env(safe-area-inset-bottom, 8px))',
-          boxShadow: `0 18px 45px -6px rgba(0, 0, 0, 0.95), inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 1px 0 rgba(0, 0, 0, 0.4), 0 0 28px -4px ${dominantColor}45`
+          bottom: miniBottomStyle,
+          boxShadow: `0 16px 38px -6px rgba(0, 0, 0, 0.92), inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), 0 0 22px -6px ${dominantColor}35`
         }}
       >
         {/* Specular Liquid Glass Top Refraction Sheen */}

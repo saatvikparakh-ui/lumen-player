@@ -547,8 +547,8 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* PARTICIPANTS STRIP (Clean, no cropped "IN ROOM:" / "OOM:" prefix) */}
-      <div className="flex items-center gap-2 overflow-x-auto py-0.5 px-0.5 no-scrollbar">
+      {/* PARTICIPANTS STRIP (Right-padded so last chip never clips against screen edge) */}
+      <div className="flex items-center gap-2 overflow-x-auto py-1 pl-0.5 pr-4 no-scrollbar">
         {session.participants
           .filter(p => p.invitationStatus !== 'declined')
           .map((p) => {
@@ -556,32 +556,32 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
             return (
               <div 
                 key={p.userId}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs flex-shrink-0 transition-all ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs flex-shrink-0 transition-all backdrop-blur-md ${
                   p.userId === session.hostUserId 
-                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' 
+                    ? 'bg-black/55 border-amber-400/45 text-amber-200' 
                     : isJoined
-                      ? 'bg-emerald-500/10 border-emerald-500/25 text-white/90'
-                      : 'bg-white/5 border-white/10 text-white/60 border-dashed'
+                      ? 'bg-black/50 border-emerald-400/35 text-white'
+                      : 'bg-black/45 border-white/20 text-white/75 border-dashed'
                 }`}
               >
                 <InitialAvatar name={p.displayName || p.username} size="sm" isOnline={isJoined} />
-                <span className="font-medium">@{p.username}</span>
+                <span className="font-semibold">@{p.username}</span>
                 {p.userId === session.hostUserId ? (
-                  <span className="text-[9px] font-bold text-amber-400 ml-0.5">HOST</span>
+                  <span className="text-[9px] font-bold text-amber-300 ml-0.5">HOST</span>
                 ) : !isJoined ? (
-                  <span className="text-[9px] font-mono text-cyan-300/80 ml-0.5">INVITED</span>
+                  <span className="text-[9px] font-mono text-cyan-300 ml-0.5">INVITED</span>
                 ) : null}
               </div>
             );
           })}
       </div>
 
-      {/* NOW PLAYING HERO / ACTIVE AUX ITEM */}
+      {/* NOW PLAYING HERO / ACTIVE AUX ITEM (Compact horizontal layout — no wasted vertical void) */}
       {activeItem ? (
-        <div className="p-4 sm:p-6 rounded-3xl bg-gradient-to-br from-white/[0.08] via-black/60 to-black/90 border border-white/20 backdrop-blur-3xl shadow-2xl relative overflow-hidden">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 relative z-10">
-            <div className="flex items-center gap-4 min-w-0 w-full sm:w-auto">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-black/60 border border-white/20 shadow-xl flex-shrink-0">
+        <div className="p-3.5 sm:p-5 rounded-3xl bg-black/65 border border-white/15 backdrop-blur-2xl shadow-xl relative overflow-hidden">
+          <div className="flex items-center justify-between gap-3 relative z-10">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden bg-black/60 border border-white/20 shadow-lg flex-shrink-0">
                 <CoverImage
                   src={activeItem.track.artworkUrl || null}
                   alt={activeItem.track.title}
@@ -592,20 +592,20 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 animate-pulse">
-                    ON THE AUX NOW
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[9.5px] font-mono font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-400/30">
+                    ON THE AUX
                   </span>
-                  <span className="text-[10px] font-mono text-white/40">
-                    Added by @{activeItem.addedByUsername}
+                  <span className="text-[10.5px] text-white/70 truncate">
+                    by @{activeItem.addedByUsername}
                   </span>
                 </div>
-                <h3 className="text-base sm:text-lg font-bold text-white truncate mt-1">{activeItem.track.title}</h3>
-                <p className="text-xs text-white/60 truncate">{activeItem.track.artist}</p>
+                <h3 className="text-sm sm:text-base font-bold text-white truncate mt-1">{activeItem.track.title}</h3>
+                <p className="text-xs text-white/75 truncate">{activeItem.track.artist}</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -615,8 +615,9 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
                     onPlayTrack(activeItem.track);
                   }
                 }}
-                className="w-12 h-12 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 transition-all flex items-center justify-center shadow-2xl cursor-pointer"
-                title={isPlaying && currentTrack?.id === activeItem.track.id ? 'Pause track' : 'Play track'}
+                className="w-11 h-11 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 transition-all flex items-center justify-center shadow-lg cursor-pointer"
+                title={isPlaying && currentTrack?.id === activeItem.track.id ? 'Pause room track' : 'Play room track'}
+                aria-label={isPlaying && currentTrack?.id === activeItem.track.id ? 'Pause room track' : 'Play room track'}
               >
                 {isPlaying && currentTrack?.id === activeItem.track.id ? (
                   <Pause className="w-5 h-5 fill-black" />

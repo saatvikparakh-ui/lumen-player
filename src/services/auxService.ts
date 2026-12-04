@@ -192,10 +192,9 @@ export class AuxService {
   public static async syncToCloud(session: AuxSession): Promise<void> {
     const cleanSession = this.sanitizeSessionForCloud(session);
 
-    // 1. Instant sub-30ms Supabase Realtime broadcast (reuses persistent joined channel — never drops updates!)
+    // 1. Instant sub-30ms Supabase Realtime broadcast + persistent Postgres snapshot
     try {
-      SupabaseService.broadcastToChannel(`aux:${cleanSession.id}`, 'aux:session_update', cleanSession).catch(() => {});
-      SupabaseService.broadcastToChannel('lumen:social', 'aux:session_update', cleanSession).catch(() => {});
+      SupabaseService.upsertAuxRoomState(cleanSession).catch(() => {});
     } catch (_) {}
 
     // 2. Firestore fallback (strictly undefined-free so 50-track playlists ALWAYS persist!)
@@ -329,7 +328,23 @@ export class AuxService {
       }
     } catch (_) {}
 
-    // 3. Firestore fallback listener
+    // 3. Immediate persisted fetch from Supabase Postgres + Firestore so late joiners see every added track
+    SupabaseService.fetchAuxRoomState(sessionId)
+      .then((remote) => { if (remote) emitIfNewer(remote as AuxSession); })
+      .catch(() => {});
+
+    // 4. Lightweight 4s safety sync poll while room is open (recovers from dropped mobile WebSocket packets)
+    const pollTimer = typeof window !== 'undefined'
+      ? window.setInterval(() => {
+          if (!active || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          SupabaseService.fetchAuxRoomState(sessionId)
+            .then((remote) => { if (remote) emitIfNewer(remote as AuxSession); })
+            .catch(() => {});
+        }, 4000)
+      : null;
+
+    // 5. Firestore fallback listener
     let firestoreUnsub = () => {};
     try {
       const db = (FirestoreService as any).getDb?.();
@@ -349,6 +364,7 @@ export class AuxService {
 
     return () => {
       active = false;
+      if (pollTimer !== null) clearInterval(pollTimer);
       firestoreUnsub();
     };
   }
@@ -401,7 +417,7 @@ export class AuxService {
       id: queueItemId,
       sessionId: session.id,
       track: {
-        ...track,
+        ...this.compactTrackForAux(track),
         // Ensure stable provider reference
         provider: (track as any).provider || 'saavn',
         providerTrackId: (track as any).providerTrackId || track.id

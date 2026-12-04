@@ -22,6 +22,7 @@ import { ClientStreamResolver } from '../../../services/clientStreamResolver';
 import { ApiClient } from '../../../services/apiClient';
 import { WatchSoundService } from '../../../services/watchSoundService';
 import { AudioEngine } from '../../../services/audioEngine';
+import { useSuppressMiniPlayer } from '../../../services/uiOverlayRegistry';
 
 interface Props {
   isOpen: boolean;
@@ -64,6 +65,8 @@ export const AuxCarouselModal: React.FC<Props> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [dragStartX, setDragStartX] = useState(0);
   const [dragOffset, setDragOffset] = useState(0);
+
+  useSuppressMiniPlayer(isOpen, 'aux-carousel-modal');
 
   // Set of existing queued track IDs for quick lookup
   const queuedIds = useMemo(() => {

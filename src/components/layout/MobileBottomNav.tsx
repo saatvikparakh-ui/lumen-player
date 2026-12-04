@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Home, Search, FolderHeart, Users } from 'lucide-react';
+import { useIsMiniPlayerSuppressed } from '../../services/uiOverlayRegistry';
 
 interface Props {
   currentView: 'home' | 'player' | 'playlist' | 'search' | 'friends';
@@ -21,11 +22,14 @@ export const MobileBottomNav: React.FC<Props> = ({
   hasUnreadShares = false,
   isVisible = true
 }) => {
+  const isOverlayOpen = useIsMiniPlayerSuppressed();
+  const effectiveVisible = isVisible && !isOverlayOpen;
   return (
     <nav 
+      data-lumen-mobile-nav="true"
       aria-label="Mobile Navigation"
-      className={`fixed left-3.5 right-3.5 max-w-sm mx-auto z-40 rounded-full bg-gradient-to-b from-white/[0.18] via-white/[0.07] to-black/85 backdrop-blur-3xl border-t border-l border-white/35 border-r border-b border-white/15 px-3 py-1 shadow-2xl select-none transition-all duration-300 ease-out overflow-hidden ${
-        isVisible ? 'translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-28 opacity-0 pointer-events-none'
+      className={`fixed left-3.5 right-3.5 max-w-sm mx-auto z-40 rounded-full bg-gradient-to-b from-white/[0.14] via-white/[0.06] to-black/90 backdrop-blur-3xl border border-white/20 px-3 py-1 shadow-2xl select-none transition-all duration-300 ease-out overflow-hidden ${
+        effectiveVisible ? 'translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-28 opacity-0 pointer-events-none'
       }`}
       style={{
         bottom: 'calc(16px + env(safe-area-inset-bottom, 8px))',

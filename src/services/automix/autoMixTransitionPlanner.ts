@@ -401,9 +401,11 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
     const supportsDualRamp = Boolean(capabilities.djWorkletSupported || capabilities.platform === 'android');
     const midScoopDb = vocalRisk >= 0.42 ? -6.0 : vocalRisk >= 0.28 ? -3.5 : -1.5;
 
-    if (canBeatSync && (isForcedDjMode || (bassHeavyOut && bassHeavyIn && vocalRisk < 0.56)) && capabilities.dynamicEqCrossfade) {
+    if ((canBeatSync || isForcedDjMode) && (isForcedDjMode || (bassHeavyOut && bassHeavyIn && vocalRisk < 0.56)) && capabilities.dynamicEqCrossfade) {
       const dur = Number(Math.max(1.5, Math.min(userTargetDur, maxSafeDur)).toFixed(2));
-      const sc = buildScores(isForcedDjMode ? 0.18 : genreHint === 'electronic_groove' ? 0.1 : 0.05);
+      const sc = buildScores(isForcedDjMode ? 0.22 : genreHint === 'electronic_groove' ? 0.1 : 0.05);
+      if (isForcedDjMode) sc.totalScore = Math.max(0.84, sc.totalScore);
+      const effectiveTempoRatio = canBeatSync ? tempoEval.ratioBtoA : 1.0;
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, 'bass-swap'),
         strategy: 'bass-swap',
@@ -415,14 +417,14 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
         incomingEntrySec: entrySec,
         durationSec: dur,
         handoffProgressRatio: 0.48,
-        tempoRatio: tempoEval.ratioBtoA,
-        outgoingTempoTargetRatio: supportsDualRamp ? tempoEval.outgoingTempoTargetRatio : 1.0,
-        incomingTempoStartRatio: supportsDualRamp ? tempoEval.incomingTempoStartRatio : tempoEval.ratioBtoA,
+        tempoRatio: effectiveTempoRatio,
+        outgoingTempoTargetRatio: canBeatSync && supportsDualRamp ? tempoEval.outgoingTempoTargetRatio : 1.0,
+        incomingTempoStartRatio: canBeatSync && supportsDualRamp ? tempoEval.incomingTempoStartRatio : effectiveTempoRatio,
         midScoopDb,
         preservePitch: true,
         gainCompensationDb,
-        outgoingBassCutDb: -12.0,
-        incomingBassStartDb: -12.5,
+        outgoingBassCutDb: -13.5,
+        incomingBassStartDb: -13.5,
         outgoingHighPassHz: 260,
         echoOutWetGain: 0,
         echoDelayMs: beatPeriodMs,
@@ -533,14 +535,14 @@ export function planAutoMixTransition(input: PlannerInput): AutoMixPlan {
       });
     }
 
-    // Candidate Strategy 3: Controlled Filter / Echo-Out (high vocal collision, large tempo gap, or forced DJ mode fallback)
-    if (isForcedDjMode || vocalRisk >= 0.52 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 8 && hasReliableStructure)) {
-      const useEcho = capabilities.scheduledGainAutomation && (isForcedDjMode || vocalRisk >= 0.55 || genreHint === 'hiphop_rhythm');
+    // Candidate Strategy 3: Controlled Filter / Echo-Out (only when severe vocal collision or contrasting tempos)
+    if (vocalRisk >= 0.56 || (!tempoEval.beatMatchEligible && tempoEval.pctDiff > 10 && hasReliableStructure)) {
+      const useEcho = capabilities.scheduledGainAutomation && (vocalRisk >= 0.68 || genreHint === 'hiphop_rhythm');
       const targetEchoDur = isForcedDjMode ? userTargetDur : vocalRisk >= 0.65 ? Math.min(userTargetDur, 3.2) : userTargetDur;
       const dur = Number(Math.max(1.5, Math.min(maxSafeDur, targetEchoDur)).toFixed(2));
       const strategy: MixStrategy = useEcho ? 'short-echo' : 'filter-blend';
-      const sc = buildScores(isForcedDjMode ? 0.14 : 0.02);
-      if (isForcedDjMode) sc.totalScore = Math.max(0.76, sc.totalScore);
+      const sc = buildScores(isForcedDjMode ? 0.02 : 0.02);
+      if (isForcedDjMode) sc.totalScore = Math.max(0.62, sc.totalScore);
       candidatePlans.push({
         id: makePlanId(outgoingTrack.id, incomingTrack.id, strategy),
         strategy,

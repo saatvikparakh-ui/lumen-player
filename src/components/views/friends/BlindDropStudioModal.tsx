@@ -32,6 +32,7 @@ import { AudioEngine } from '../../../services/audioEngine';
 import { WatchSoundService } from '../../../services/watchSoundService';
 import { CoverImage } from '../../common/CoverImage';
 import { InitialAvatar } from '../../common/InitialAvatar';
+import { useSuppressMiniPlayer } from '../../../services/uiOverlayRegistry';
 import {
   clampClipWindow,
   formatClipTimestamp,
@@ -92,6 +93,8 @@ export const BlindDropStudioModal: React.FC<Props> = ({
   const [isSubmittingGuess, setIsSubmittingGuess] = useState(false);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  useSuppressMiniPlayer(isOpen, 'guess-the-song-modal');
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -501,34 +504,34 @@ export const BlindDropStudioModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[115] bg-black/75 backdrop-blur-2xl flex items-end sm:items-center justify-center sm:p-5 animate-fadeIn select-none"
+      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-2xl flex items-end sm:items-center justify-center sm:p-5 animate-fadeIn select-none"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl h-[92vh] sm:h-[84vh] rounded-t-[30px] sm:rounded-[30px] bg-[#0B0F1A]/95 border border-white/15 flex flex-col overflow-hidden relative"
+        className="w-full max-w-4xl h-[94dvh] sm:h-[86vh] rounded-t-[28px] sm:rounded-[30px] bg-[#0B0F1A]/98 border border-white/15 flex flex-col overflow-hidden relative"
         style={{
-          boxShadow: `0 30px 90px rgba(0,0,0,0.92), 0 0 46px -12px ${dominantColor}45, inset 0 1px 1px rgba(255,255,255,0.22)`
+          boxShadow: '0 30px 90px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.14)'
         }}
       >
-        {/* Subtle Liquid Glass Ambient Glow */}
+        {/* Subtle Liquid Glass Ambient Glow (neutral so mystery clip never leaks album palette) */}
         <div
-          className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full blur-3xl opacity-20"
-          style={{ background: dominantColor || '#63E8FF' }}
+          className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full blur-3xl opacity-15"
+          style={{ background: '#06b6d4' }}
         />
 
         {/* Header */}
-        <div className="relative z-10 px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-400/25 to-violet-500/20 border border-white/20 flex items-center justify-center text-lumen-cyan shadow-inner shrink-0">
-              <HelpCircle className="w-5 h-5" />
+        <div className="relative z-10 px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-2xl bg-cyan-500/15 border border-white/15 flex items-center justify-center text-lumen-cyan shrink-0">
+              <HelpCircle className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base sm:text-lg font-black text-white tracking-tight truncate">
+              <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
                 Guess the Song
               </h3>
-              <p className="text-[11px] text-white/55 truncate">
-                Send a custom 30s mystery clip with clues — see if your friends nail it
+              <p className="text-[11px] text-white/60 leading-snug line-clamp-2">
+                Send a 30s mystery clip with clues &amp; see if friends nail it
               </p>
             </div>
           </div>
@@ -536,20 +539,20 @@ export const BlindDropStudioModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/75 hover:text-white transition-colors shrink-0 cursor-pointer"
+            className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0 cursor-pointer"
             aria-label="Close Guess the Song"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Navigation Pill Bar */}
-        <div className="relative z-10 px-4 sm:px-6 py-2.5 border-b border-white/[0.07] flex items-center gap-2 shrink-0">
+        {/* Navigation Pill Bar (compact single-line tabs — never wraps awkwardly on 320-393dp phones) */}
+        <div className="relative z-10 px-3 sm:px-6 py-2 border-b border-white/[0.08] grid grid-cols-3 gap-1.5 shrink-0">
           {(
             [
               { id: 'inbox', label: `Inbox (${rounds.length})`, icon: Music2 },
-              { id: 'send', label: 'Send Challenge', icon: Send },
-              { id: 'circle', label: 'Circle Round', icon: Users }
+              { id: 'send', label: 'Send', icon: Send },
+              { id: 'circle', label: 'Circle', icon: Users }
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -558,19 +561,21 @@ export const BlindDropStudioModal: React.FC<Props> = ({
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => {
                   WatchSoundService.playTick(1.0);
                   stopClipAudio();
                   setActiveTab(tab.id);
                 }}
-                className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`px-2.5 py-2 min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap border ${
                   active
-                    ? 'bg-white text-black shadow-lg'
-                    : 'bg-white/[0.07] text-white/70 hover:text-white hover:bg-white/[0.12]'
+                    ? 'bg-lumen-cyan/20 text-lumen-cyan border-lumen-cyan/50 shadow-sm'
+                    : 'bg-white/[0.05] text-white/70 border-white/10 hover:text-white hover:bg-white/[0.10]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{tab.label}</span>
               </button>
             );
           })}
@@ -765,29 +770,26 @@ export const BlindDropStudioModal: React.FC<Props> = ({
                             </div>
                           )}
 
-                          {/* HIDDEN MYSTERY PLAYER (Before Guessing) vs REVEALED SONG CARD */}
+                          {/* HIDDEN MYSTERY PLAYER (Compact & neutral — zero clipping or cover leakage) */}
                           {!isSongRevealed ? (
-                            <div className="rounded-2xl p-4 bg-black/35 flex flex-col sm:flex-row items-center gap-4">
+                            <div className="rounded-2xl p-3.5 bg-black/45 border border-white/10 flex items-center gap-3">
                               {/* Mystery Disc — ZERO Cover/Title/Artist Leakage */}
-                              <div
-                                className="w-20 h-20 rounded-2xl bg-gradient-to-br from-white/15 to-white/[0.03] flex items-center justify-center shrink-0 relative overflow-hidden"
-                                style={{ boxShadow: `0 12px 28px -6px rgba(0,0,0,0.7), 0 0 24px -8px ${dominantColor}65` }}
-                              >
+                              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-white/12 to-white/[0.03] border border-white/15 flex items-center justify-center shrink-0 relative overflow-hidden">
                                 <Disc3
-                                  className={`w-10 h-10 text-white/75 ${
+                                  className={`w-7 h-7 text-white/75 ${
                                     playingClipKey === `inbox_${activeSubmission.id}` ? 'animate-spin' : ''
                                   }`}
                                   style={{ animationDuration: '4s' }}
                                 />
-                                <span className="absolute text-sm font-black text-lumen-cyan">?</span>
+                                <span className="absolute text-xs font-black text-lumen-cyan">?</span>
                               </div>
 
-                              <div className="flex-1 w-full space-y-2.5">
+                              <div className="flex-1 min-w-0 space-y-2">
                                 <div className="flex items-center justify-between gap-2">
-                                  <div>
-                                    <div className="text-sm font-black text-white">Mystery 30-Second Clip</div>
-                                    <div className="text-[11px] text-white/55">
-                                      Listen closely — title &amp; album cover stay hidden until you guess
+                                  <div className="min-w-0">
+                                    <div className="text-xs sm:text-sm font-black text-white">Mystery 30s Clip</div>
+                                    <div className="text-[11px] text-white/60 leading-snug">
+                                      Title &amp; cover stay hidden until you guess
                                     </div>
                                   </div>
                                   <button
@@ -804,8 +806,7 @@ export const BlindDropStudioModal: React.FC<Props> = ({
                                         durationSec: rawSub.clipDurationSec ?? MAX_GUESS_CLIP_SECONDS
                                       });
                                     }}
-                                    className="w-12 h-12 rounded-full text-black flex items-center justify-center shadow-xl active:scale-90 transition-transform shrink-0 cursor-pointer"
-                                    style={{ backgroundColor: dominantColor || '#63E8FF' }}
+                                    className="w-11 h-11 rounded-full bg-lumen-cyan text-black flex items-center justify-center shadow-lg active:scale-90 transition-transform shrink-0 cursor-pointer"
                                     aria-label="Play 30 second mystery clip"
                                   >
                                     {loadingClipKey === `inbox_${activeSubmission.id}` ? (
@@ -899,9 +900,9 @@ export const BlindDropStudioModal: React.FC<Props> = ({
 
                         {/* GUESS SEARCH & SUBMIT BOX (For Receiver Who Hasn't Guessed Yet) */}
                         {!isViewerSender && !viewerGuess && !isSongRevealed && (
-                          <div className="rounded-[24px] p-4 bg-white/[0.05] space-y-3">
+                          <div className="rounded-[22px] p-3.5 bg-white/[0.04] border border-white/10 space-y-2.5 pb-6">
                             <div className="text-xs font-extrabold text-white">
-                              Search &amp; Select Your Guess
+                              Your Guess
                             </div>
                             <div className="relative">
                               <Search className="w-4 h-4 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -909,20 +910,33 @@ export const BlindDropStudioModal: React.FC<Props> = ({
                                 type="text"
                                 value={guessSearchQuery}
                                 onChange={(e) => setGuessSearchQuery(e.target.value)}
-                                placeholder="Type song name or artist..."
-                                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-black/45 border border-white/10 text-xs text-white placeholder-white/40 focus:outline-none focus:border-lumen-cyan"
+                                placeholder="Search for a song or artist..."
+                                className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-black/45 border border-white/15 text-xs text-white placeholder-white/45 focus:outline-none focus:border-lumen-cyan"
                               />
+                              {guessSearchQuery && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setGuessSearchQuery('');
+                                    setGuessSearchResults([]);
+                                  }}
+                                  aria-label="Clear search"
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-white/50 hover:text-white"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
 
                             {isGuessSearching && (
-                              <div className="text-[11px] text-white/50 flex items-center gap-2 py-2">
+                              <div className="text-[11px] text-white/60 flex items-center gap-2 py-1.5">
                                 <Loader2 className="w-3.5 h-3.5 animate-spin text-lumen-cyan" />
                                 <span>Searching catalog...</span>
                               </div>
                             )}
 
                             {guessSearchResults.length > 0 && (
-                              <div className="max-h-52 overflow-y-auto space-y-1.5 no-scrollbar">
+                              <div className="max-h-48 overflow-y-auto space-y-1 no-scrollbar">
                                 {guessSearchResults.map((tr) => {
                                   const picked = selectedGuessTrack?.id === tr.id;
                                   return (
@@ -933,13 +947,13 @@ export const BlindDropStudioModal: React.FC<Props> = ({
                                         WatchSoundService.playTick(1.1);
                                         setSelectedGuessTrack(tr);
                                       }}
-                                      className={`w-full p-2 rounded-xl flex items-center gap-2.5 text-left transition-all cursor-pointer ${
+                                      className={`w-full p-2 rounded-xl flex items-center gap-2.5 text-left transition-all cursor-pointer border ${
                                         picked
-                                          ? 'bg-lumen-cyan/20 ring-1 ring-lumen-cyan/60'
-                                          : 'bg-white/[0.04] hover:bg-white/[0.09]'
+                                          ? 'bg-lumen-cyan/20 border-lumen-cyan/60'
+                                          : 'bg-white/[0.04] border-transparent hover:bg-white/[0.08]'
                                       }`}
                                     >
-                                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
+                                      <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0">
                                         <CoverImage
                                           src={tr.artworkUrl}
                                           title={tr.title}
@@ -950,7 +964,7 @@ export const BlindDropStudioModal: React.FC<Props> = ({
                                       </div>
                                       <div className="min-w-0 flex-1">
                                         <div className="text-xs font-bold text-white truncate">{tr.title}</div>
-                                        <div className="text-[11px] text-white/55 truncate">{tr.artist}</div>
+                                        <div className="text-[11px] text-white/60 truncate">{tr.artist}</div>
                                       </div>
                                       {picked && <Check className="w-4 h-4 text-lumen-cyan shrink-0" />}
                                     </button>
@@ -960,9 +974,12 @@ export const BlindDropStudioModal: React.FC<Props> = ({
                             )}
 
                             {selectedGuessTrack && (
-                              <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-3">
+                              <div
+                                className="sticky bottom-0 z-20 -mx-3.5 px-3.5 pt-3 mt-2 bg-[#0B0F1A]/98 border-t border-white/15 flex items-center justify-between gap-3 rounded-b-[20px]"
+                                style={{ paddingBottom: 'max(0.85rem, env(safe-area-inset-bottom, 14px))' }}
+                              >
                                 <div className="min-w-0">
-                                  <div className="text-[10px] text-white/50 uppercase font-mono">Selected Guess</div>
+                                  <div className="text-[10px] text-white/60 uppercase font-mono">Selected Guess</div>
                                   <div className="text-xs font-extrabold text-white truncate">
                                     {selectedGuessTrack.title} — {selectedGuessTrack.artist}
                                   </div>
