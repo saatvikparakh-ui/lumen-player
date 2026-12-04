@@ -100,7 +100,13 @@ interface SearchedArtist {
   avatarUrl: string | null;
 }
 
-export const SettingsHubModal: React.FC<Props> = ({
+export const SettingsHubModal: React.FC<Props> = (props) => {
+  useSuppressMiniPlayer(props.isOpen, 'settings-hub-modal');
+  if (!props.isOpen) return null;
+  return <SettingsHubModalContent {...props} />;
+};
+
+const SettingsHubModalContent: React.FC<Props> = ({
   isOpen,
   initialTab = 'playback',
   onClose,
@@ -111,8 +117,6 @@ export const SettingsHubModal: React.FC<Props> = ({
   onOpenTvBeam,
   onOpenReleaseGuide
 }) => {
-  useSuppressMiniPlayer(isOpen, 'settings-hub-modal');
-  if (!isOpen) return null;
 
   const { 
     isTvMode, 
