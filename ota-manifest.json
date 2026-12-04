@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.2.4",
-  "webBundleVersion": "2.2.4",
+  "appVersion": "2.3.0",
+  "webBundleVersion": "2.3.0",
   "minNativeVersionCode": 24,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "075d81c2b0ce7a6b159aa788d265b310097e5112cb1892a66ec120784491c9dd",
+  "webBundleSha256": "72fa37ff5e97385e3ce7e3a2e99cac74a19ba1648d3f6e07fb31136212ed4013",
   "androidNative": {
     "versionCode": 24,
-    "versionName": "2.2.4",
+    "versionName": "2.3.0",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "9faacbc52bfa034d5d160d76b458dfde5f164ac74805241d60c34b0dae66a472",
-    "releaseNotes": "Lumen v2.2.4 — Fixed Desktop auto-closing updater loop, hardened Electron crash guards, plus Artist Albums, Pass the Aux live sync, Mobile Mini Player calibration, and DJ bass-swap mixing."
+    "apkSha256": "99d8b177a9078af7ebb3f4d2543c99a5ba806e8bcbb56514388c55a088cbf2fa",
+    "releaseNotes": "Lumen v2.3.0 — Introducing Lumen Mix Studio (Build-to-Cue mixing in Simple & DJ Modes, dedicated My Mixes playlist in Library, shareable Mix Recipes, and authorized local WAV export)."
   },
   "windows": {
-    "version": "2.2.4",
+    "version": "2.3.0",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "2cc6b76fbcc99dc5052e03ae711a94b4fda69c4f8ab1377439415d23cc00eafa",
-    "releaseNotes": "Lumen v2.2.4 — Fixed Desktop auto-closing updater loop, hardened Electron crash guards, plus Artist Albums, Pass the Aux live sync, Mobile Mini Player calibration, and DJ bass-swap mixing."
+    "installerSha256": "328180dd50863a8b76a630c25286ed6fe2596578e912160a8f62a08c6f0e068a",
+    "releaseNotes": "Lumen v2.3.0 — Introducing Lumen Mix Studio (Build-to-Cue mixing in Simple & DJ Modes, dedicated My Mixes playlist in Library, shareable Mix Recipes, and authorized local WAV export)."
   },
-  "releaseNotes": "Lumen v2.2.4 — Fixed Desktop auto-closing updater loop, hardened Electron crash guards, plus Artist Albums, Pass the Aux live sync, Mobile Mini Player calibration, and DJ bass-swap mixing.",
-  "publishedAt": "2026-12-04T15:18:25.591Z"
+  "releaseNotes": "Lumen v2.3.0 — Introducing Lumen Mix Studio (Build-to-Cue mixing in Simple & DJ Modes, dedicated My Mixes playlist in Library, shareable Mix Recipes, and authorized local WAV export).",
+  "publishedAt": "2026-12-04T16:38:53.093Z"
 }

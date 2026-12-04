@@ -27,8 +27,8 @@ import { isTvEnvironment } from '../../hooks/useTvMode';
 import { WatchSoundService } from '../../services/watchSoundService';
 
 interface Props {
-  currentView: 'home' | 'player' | 'playlist' | 'search' | 'friends';
-  onSelectView: (view: 'home' | 'player' | 'playlist') => void;
+  currentView: 'home' | 'player' | 'playlist' | 'search' | 'friends' | 'mixstudio';
+  onSelectView: (view: 'home' | 'player' | 'playlist' | 'mixstudio') => void;
   onOpenTasteModal: () => void;
   onOpenAudioLab: () => void;
   onSearch: (query: string) => void;
@@ -290,6 +290,24 @@ export const TopDynamicIsland: React.FC<Props> = ({
             >
               <FolderHeart className="w-3.5 h-3.5" />
               <span>Playlists</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                WatchSoundService.playTick(1.0);
+                onSelectView('mixstudio');
+              }}
+              style={{ WebkitAppRegion: 'no-drag' } as any}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+                currentView === 'mixstudio'
+                  ? 'bg-white text-[#090c12] font-bold shadow-[0_2px_10px_rgba(255,255,255,0.22)]'
+                  : 'text-white/75 font-medium hover:text-white hover:bg-white/[0.07]'
+              }`}
+              title="Lumen Mix Studio"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Mix</span>
             </button>
 
             {isTvEnvironment() && onOpenTvBeam && (

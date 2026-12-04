@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Home, Search, FolderHeart, Users } from 'lucide-react';
+import { Home, Search, FolderHeart, Users, Sliders } from 'lucide-react';
 import { useIsMiniPlayerSuppressed } from '../../services/uiOverlayRegistry';
 
 interface Props {
-  currentView: 'home' | 'player' | 'playlist' | 'search' | 'friends';
-  onSelectView: (view: 'home' | 'player' | 'playlist' | 'search' | 'friends') => void;
+  currentView: 'home' | 'player' | 'playlist' | 'search' | 'friends' | 'mixstudio';
+  onSelectView: (view: 'home' | 'player' | 'playlist' | 'search' | 'friends' | 'mixstudio') => void;
   onOpenSearch: () => void;
   onOpenFriendsHub?: () => void;
   dominantColor: string;
@@ -82,7 +82,29 @@ export const MobileBottomNav: React.FC<Props> = ({
           <span className="text-[10px] font-semibold mt-1">Search</span>
         </button>
 
-        {/* 3. FRIENDS */}
+        {/* 3. MIX STUDIO */}
+        <button
+          type="button"
+          onClick={() => onSelectView('mixstudio')}
+          aria-label="Mix Studio"
+          className={`flex flex-col items-center justify-center flex-1 h-full min-h-[46px] py-1 transition-all active:scale-95 ${
+            currentView === 'mixstudio' ? 'text-white' : 'text-white/45 hover:text-white/80'
+          }`}
+          title="Mix Studio"
+        >
+          <div className="relative">
+            <Sliders className="w-5 h-5" style={{ color: currentView === 'mixstudio' ? dominantColor : undefined }} />
+            {currentView === 'mixstudio' && (
+              <span 
+                className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full"
+                style={{ backgroundColor: dominantColor, boxShadow: `0 0 6px ${dominantColor}` }}
+              />
+            )}
+          </div>
+          <span className="text-[10px] font-semibold mt-1">Mix</span>
+        </button>
+
+        {/* 4. FRIENDS */}
         <button
           type="button"
           onClick={() => onSelectView('friends')}

@@ -42,6 +42,8 @@ import { HolographicAudioLabHUD } from './components/views/HolographicAudioLabHU
 import { TopProfileButton } from './components/layout/TopProfileButton';
 import { TopFriendsButton } from './components/layout/TopFriendsButton';
 import { SettingsHubModal } from './components/views/SettingsHubModal';
+import { MixStudioView } from './components/views/mixstudio/MixStudioView';
+import { MixProjectStore } from './services/mixstudio/mixProjectStore';
 import { RatedSongsModal } from './components/views/RatedSongsModal';
 import { QueueDrawer } from './components/views/QueueDrawer';
 import { AddToPlaylistModal } from './components/views/AddToPlaylistModal';
@@ -86,8 +88,14 @@ export const App: React.FC = () => {
   const [currentUsername, setCurrentUsername] = useState<string>('');
   const [isFriendsHubOpen, setIsFriendsHubOpen] = useState(false);
   const [socialUnreadCount, setSocialUnreadCount] = useState(0);
-  const [currentView, setCurrentView] = useState<'home' | 'player' | 'playlist' | 'search' | 'friends'>('home');
-  const [previousView, setPreviousView] = useState<'home' | 'player' | 'playlist' | 'search'>('home');
+  const [currentView, setCurrentView] = useState<'home' | 'player' | 'playlist' | 'search' | 'friends' | 'mixstudio'>('home');
+  const [previousView, setPreviousView] = useState<'home' | 'player' | 'playlist' | 'search' | 'mixstudio'>('home');
+  const [activeMixProjectId, setActiveMixProjectId] = useState<string | null>(null);
+  const [myMixesTick, setMyMixesTick] = useState(0);
+
+  useEffect(() => {
+    return MixProjectStore.subscribe(() => setMyMixesTick((t) => t + 1));
+  }, []);
 
   const handleOpenFriends = () => {
     if (currentView === 'friends') {
@@ -179,6 +187,10 @@ export const App: React.FC = () => {
     genreMixes: []
   });
   const [playlists, setPlaylists] = useState<CustomPlaylist[]>([]);
+  const playlistsWithMyMixes = React.useMemo(() => {
+    const myMixes = MixProjectStore.buildMyMixesLibraryPlaylist();
+    return [...playlists, myMixes];
+  }, [playlists, myMixesTick]);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
 
   // Recently played tracks history
@@ -819,6 +831,13 @@ export const App: React.FC = () => {
   }, [currentUser?.uid, currentUser?.username, currentUser?.displayName, currentUser?.email, currentUser?.isGuest]);
 
   const handlePlayTrack = (track: Track, queue?: Track[]) => {
+    // If user tapped a saved mix inside Library -> "My Mixes", open it in Mix Studio!
+    const mixProjectId = (track as any)?.mixProjectId;
+    if (mixProjectId) {
+      setActiveMixProjectId(mixProjectId);
+      setCurrentView('mixstudio');
+      return;
+    }
     addRecentTrack(track);
     try {
       const userKey = FirebaseAuthService.getCurrentUser()?.uid || 'local';
@@ -1006,7 +1025,7 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleSelectView = (view: 'home' | 'player' | 'playlist' | 'search' | 'friends') => {
+  const handleSelectView = (view: 'home' | 'player' | 'playlist' | 'search' | 'friends' | 'mixstudio') => {
     setSelectedArtistName(null);
     setIsQueueOpen(false);
     setIsFriendsHubOpen(false);
@@ -1378,7 +1397,7 @@ export const App: React.FC = () => {
         {/* VIEW 3: PLAYLIST (SPLIT VIEW WITH SUGGESTIONS & MATCHING 3D GLASS PLAYER) */}
         {currentView === 'playlist' && (
           <PlaylistView
-            playlists={playlists}
+            playlists={playlistsWithMyMixes}
             activePlaylistId={activePlaylistId}
             onSelectPlaylist={setActivePlaylistId}
             onCreatePlaylist={handleCreatePlaylist}
@@ -1440,6 +1459,17 @@ export const App: React.FC = () => {
         )}
 
         {/* VIEW 5: DEDICATED FRIENDS & MORE MUSIC-SOCIAL DASHBOARD */}
+        {currentView === 'mixstudio' && (
+          <MixStudioView
+            playlists={playlists}
+            suggestedTracks={[...shelves.madeForYou, ...shelves.trending, ...shelves.genreMixes]}
+            currentTrack={currentTrack}
+            dominantColor={visualDominantColor}
+            initialProjectId={activeMixProjectId}
+            onClearInitialProject={() => setActiveMixProjectId(null)}
+          />
+        )}
+
         {currentView === 'friends' && (
           <FriendsPageView
             currentUser={
