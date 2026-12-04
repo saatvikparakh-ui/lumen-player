@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.2.3",
-  "webBundleVersion": "2.2.3",
+  "appVersion": "2.2.4",
+  "webBundleVersion": "2.2.4",
   "minNativeVersionCode": 24,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "dadd9061b58c6ec2f4370209e877549b7c93c4fe09dbeeb16b651dbc1d42bc4f",
+  "webBundleSha256": "075d81c2b0ce7a6b159aa788d265b310097e5112cb1892a66ec120784491c9dd",
   "androidNative": {
     "versionCode": 24,
-    "versionName": "2.2.3",
+    "versionName": "2.2.4",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
     "apkSha256": "9faacbc52bfa034d5d160d76b458dfde5f164ac74805241d60c34b0dae66a472",
-    "releaseNotes": "Lumen v2.2.3 — Fixed React #310 crash when opening Settings, plus all v2.2.2 Artist Albums, Pass the Aux sync, and Mobile Mini Player fixes."
+    "releaseNotes": "Lumen v2.2.4 — Fixed Desktop auto-closing updater loop, hardened Electron crash guards, plus Artist Albums, Pass the Aux live sync, Mobile Mini Player calibration, and DJ bass-swap mixing."
   },
   "windows": {
-    "version": "2.2.3",
+    "version": "2.2.4",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "d02582e68b8ca9724477307a469c07b613229435e91aa85241cf44c81c840534",
-    "releaseNotes": "Lumen v2.2.3 — Fixed React #310 crash when opening Settings, plus all v2.2.2 Artist Albums, Pass the Aux sync, and Mobile Mini Player fixes."
+    "installerSha256": "2cc6b76fbcc99dc5052e03ae711a94b4fda69c4f8ab1377439415d23cc00eafa",
+    "releaseNotes": "Lumen v2.2.4 — Fixed Desktop auto-closing updater loop, hardened Electron crash guards, plus Artist Albums, Pass the Aux live sync, Mobile Mini Player calibration, and DJ bass-swap mixing."
   },
-  "releaseNotes": "Lumen v2.2.3 — Fixed React #310 crash when opening Settings, plus all v2.2.2 Artist Albums, Pass the Aux sync, and Mobile Mini Player fixes.",
-  "publishedAt": "2026-12-04T15:03:42.677Z"
+  "releaseNotes": "Lumen v2.2.4 — Fixed Desktop auto-closing updater loop, hardened Electron crash guards, plus Artist Albums, Pass the Aux live sync, Mobile Mini Player calibration, and DJ bass-swap mixing.",
+  "publishedAt": "2026-12-04T15:18:25.591Z"
 }

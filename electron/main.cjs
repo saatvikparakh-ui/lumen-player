@@ -7,6 +7,14 @@ const { spawn } = require('child_process');
 const os = require('os');
 const crypto = require('crypto');
 
+// Prevent background network/updater exceptions from silently closing the desktop app
+process.on('uncaughtException', (err) => {
+  console.warn('[Lumen Electron] Caught uncaughtException (kept alive):', err?.message || err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.warn('[Lumen Electron] Caught unhandledRejection (kept alive):', reason?.message || reason);
+});
+
 // Critical Chromium flags for background audio playback and seamless track transition:
 // 1. Allow un-gestured HTML5 Audio / Web Audio play in background windows without NotAllowedError
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -317,7 +325,7 @@ function setupElectronAutoUpdater() {
   if (!autoUpdater) return;
   try {
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.allowPrerelease = false;
 
     autoUpdater.on('checking-for-update', () => {
