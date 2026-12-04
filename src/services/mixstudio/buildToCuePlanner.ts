@@ -221,6 +221,13 @@ export function planBuildToCueTransition(input: BuildToCueInput): BuildToCuePlan
   let exitCueSec: number;
   if (typeof input.requestedExitCueSec === 'number' && Number.isFinite(input.requestedExitCueSec)) {
     exitCueSec = Number(Math.max(0, Math.min(durA - buildupDurationSec - 0.5, input.requestedExitCueSec)).toFixed(3));
+    if (cueSnapMode === 'downbeat' && analysisA?.downbeats?.length) {
+      const snappedA = findNearestTimestamp(analysisA.downbeats, exitCueSec, maxSnapSec);
+      if (snappedA !== null) exitCueSec = Number(Math.max(0, Math.min(durA - buildupDurationSec - 0.5, snappedA)).toFixed(3));
+    } else if (cueSnapMode === 'beat' && analysisA?.beats?.length) {
+      const snappedA = findNearestTimestamp(analysisA.beats, exitCueSec, Math.min(beatSec * 0.6, 0.45));
+      if (snappedA !== null) exitCueSec = Number(Math.max(0, Math.min(durA - buildupDurationSec - 0.5, snappedA)).toFixed(3));
+    }
   } else {
     const naturalOutro = analysisA?.outroStartSec ?? Math.max(10, durA - buildupDurationSec - 12);
     exitCueSec = Number(Math.max(4, Math.min(durA - buildupDurationSec - 1.5, naturalOutro)).toFixed(3));

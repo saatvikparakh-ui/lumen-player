@@ -123,6 +123,7 @@ export const MixStudioView: React.FC<Props> = ({
   const [toast, setToast] = useState<string | null>(null);
   const [isExportingWav, setIsExportingWav] = useState(false);
 
+  const waveformARef = useRef<HTMLDivElement | null>(null);
   const waveformRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = (msg: string) => {
@@ -193,7 +194,12 @@ export const MixStudioView: React.FC<Props> = ({
     });
   }, [deckA, deckB, analysisA, analysisB, landingCueSec, exitCueSec, buildupPreset, customBuildupBars, cueSnapMode, style, mode, djControls]);
 
+  const deckADuration = Math.max(20, analysisA?.durationSec || deckA?.duration || 180);
   const deckBDuration = Math.max(20, analysisB?.durationSec || deckB?.duration || 180);
+  const waveformBarsA = useMemo(
+    () => buildVisualWaveformBars(deckA?.id || 'emptyA', analysisA, 64),
+    [deckA?.id, analysisA]
+  );
   const waveformBars = useMemo(
     () => buildVisualWaveformBars(deckB?.id || 'empty', analysisB, 64),
     [deckB?.id, analysisB]
@@ -224,6 +230,14 @@ export const MixStudioView: React.FC<Props> = ({
     const prevA = deckA;
     setDeckA(deckB);
     setDeckB(prevA);
+  };
+
+  const handleWaveformAPointer = (clientX: number) => {
+    const el = waveformARef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0.03, Math.min(0.95, (clientX - rect.left) / Math.max(1, rect.width)));
+    setExitCueSec(Number((ratio * deckADuration).toFixed(1)));
   };
 
   const handleWaveformPointer = (clientX: number) => {
@@ -345,6 +359,11 @@ export const MixStudioView: React.FC<Props> = ({
       setIsExportingWav(false);
     }
   };
+
+  const resolvedExitSec = plan?.exitCueSec ?? exitCueSec ?? Math.max(10, deckADuration - 24);
+  const resolvedExitEndSec = Math.min(deckADuration, resolvedExitSec + (plan?.buildupDurationSec ?? 12));
+  const exitStartPct = Math.max(0, Math.min(100, (resolvedExitSec / deckADuration) * 100));
+  const exitEndPct = Math.max(exitStartPct, Math.min(100, (resolvedExitEndSec / deckADuration) * 100));
 
   const landingPct = Math.max(0, Math.min(100, ((plan?.resolvedLandingCueSec ?? landingCueSec) / deckBDuration) * 100));
   const buildupStartPct = Math.max(0, Math.min(landingPct, ((plan?.buildupStartSec ?? Math.max(0, landingCueSec - 12)) / deckBDuration) * 100));
@@ -573,17 +592,30 @@ export const MixStudioView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* DOMINANT INTERACTIVE LANDING CUE WAVEFORM EDITOR */}
+      {/* DOMINANT INTERACTIVE DUAL-DECK WAVEFORM EDITOR (Deck A Start -> Deck B Landing) */}
       <div className="p-4 sm:p-5 rounded-3xl bg-black/60 border border-white/15 backdrop-blur-2xl space-y-3.5 shadow-2xl">
+        {/* Shared Snap Controls + Deck A Transition Start Header */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-white">Deck B Landing Cue</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-pink-500/20 border border-pink-400/40 text-pink-200 font-mono text-xs font-bold">
-              {fmtTime(plan?.resolvedLandingCueSec ?? landingCueSec)}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-white">Deck A Transition Start</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-mono text-xs font-bold">
+              {fmtTime(resolvedExitSec)}
             </span>
+            <button
+              type="button"
+              onClick={() => setExitCueSec(null)}
+              title="Reset Deck A to automatic outro detection"
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer transition-colors ${
+                exitCueSec === null
+                  ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                  : 'bg-white/5 border-white/15 text-white/65 hover:text-white'
+              }`}
+            >
+              {exitCueSec === null ? 'Auto Outro' : 'Reset Auto'}
+            </button>
             {plan && (
-              <span className="text-[10.5px] font-mono text-cyan-300/90">
-                Buildup {fmtTime(plan.buildupStartSec)} → {fmtTime(plan.resolvedLandingCueSec)} ({plan.buildupBars} bars)
+              <span className="text-[10.5px] font-mono text-white/60">
+                Blend out {fmtTime(resolvedExitSec)} → {fmtTime(resolvedExitEndSec)}
               </span>
             )}
           </div>
@@ -607,7 +639,104 @@ export const MixStudioView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Touch-safe Waveform Scrubbing Canvas */}
+        {/* Deck A Touch-safe Waveform Scrubbing Canvas */}
+        <div
+          ref={waveformARef}
+          onPointerDown={(e) => {
+            (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+            handleWaveformAPointer(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (e.buttons === 1) handleWaveformAPointer(e.clientX);
+          }}
+          className="relative h-20 sm:h-24 rounded-2xl bg-black/55 border border-cyan-400/20 px-2 py-2.5 flex items-center gap-[2px] cursor-ew-resize touch-none overflow-hidden"
+          aria-label="Deck A Waveform Transition Start Editor"
+        >
+          {/* Planned Transition-Out Highlight Region */}
+          <div
+            className="absolute top-0 bottom-0 bg-gradient-to-r from-cyan-400/30 via-cyan-400/20 to-pink-500/20 border-r border-pink-400/40 pointer-events-none"
+            style={{
+              left: `${exitStartPct}%`,
+              width: `${Math.max(1.5, exitEndPct - exitStartPct)}%`
+            }}
+          />
+
+          {/* Waveform Bars A */}
+          {waveformBarsA.map((h, i) => {
+            const barPct = (i / waveformBarsA.length) * 100;
+            const beforeExit = barPct < exitStartPct;
+            const inBlendOut = barPct >= exitStartPct && barPct <= exitEndPct;
+            return (
+              <div
+                key={i}
+                className="flex-1 rounded-full transition-colors"
+                style={{
+                  height: `${Math.round(h * 100)}%`,
+                  background: inBlendOut
+                    ? 'linear-gradient(180deg, #22d3ee, #ec4899)'
+                    : beforeExit
+                      ? 'rgba(34, 211, 238, 0.55)'
+                      : 'rgba(255, 255, 255, 0.20)'
+                }}
+              />
+            );
+          })}
+
+          {/* Exact Transition Start Pin on Deck A */}
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)] pointer-events-none"
+            style={{ left: `${exitStartPct}%` }}
+          >
+            <div className="absolute -top-0.5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-cyan-400 text-[9px] font-black text-black">
+              START
+            </div>
+          </div>
+        </div>
+
+        {/* Deck A Fine Slider + Audition Cue */}
+        <div className="flex items-center gap-3 pb-1 border-b border-white/10">
+          <span className="text-[10px] font-mono text-white/50">0:00</span>
+          <input
+            type="range"
+            min={5}
+            max={Math.max(10, Math.floor(deckADuration - 5))}
+            step={0.5}
+            value={resolvedExitSec}
+            onChange={(e) => setExitCueSec(parseFloat(e.target.value))}
+            aria-label="Deck A Transition Start Timestamp"
+            className="flex-1 accent-cyan-400 h-1.5 bg-white/15 rounded-full cursor-pointer"
+          />
+          <span className="text-[10px] font-mono text-white/50">{fmtTime(deckADuration)}</span>
+          {deckA && (
+            <button
+              type="button"
+              onClick={() => {
+                if (engineSnap.status === 'playing_deck_a') MixStudioAudioEngine.stop();
+                else void MixStudioAudioEngine.playSingleDeckAt('A', deckA, Math.max(0, resolvedExitSec - 2));
+              }}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[10.5px] font-bold text-cyan-200 cursor-pointer shrink-0"
+            >
+              {engineSnap.status === 'playing_deck_a' ? 'Stop Cue' : 'Hear Cue'}
+            </button>
+          )}
+        </div>
+
+        {/* Deck B Landing Cue Header */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-white">Deck B Landing Cue</span>
+            <span className="px-2.5 py-0.5 rounded-full bg-pink-500/20 border border-pink-400/40 text-pink-200 font-mono text-xs font-bold">
+              {fmtTime(plan?.resolvedLandingCueSec ?? landingCueSec)}
+            </span>
+            {plan && (
+              <span className="text-[10.5px] font-mono text-cyan-300/90">
+                Buildup {fmtTime(plan.buildupStartSec)} → {fmtTime(plan.resolvedLandingCueSec)} ({plan.buildupBars} bars)
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Deck B Touch-safe Waveform Scrubbing Canvas */}
         <div
           ref={waveformRef}
           onPointerDown={(e) => {
@@ -617,7 +746,7 @@ export const MixStudioView: React.FC<Props> = ({
           onPointerMove={(e) => {
             if (e.buttons === 1) handleWaveformPointer(e.clientX);
           }}
-          className="relative h-28 sm:h-32 rounded-2xl bg-black/55 border border-white/10 px-2 py-3 flex items-center gap-[2px] cursor-ew-resize touch-none overflow-hidden"
+          className="relative h-20 sm:h-24 rounded-2xl bg-black/55 border border-pink-400/20 px-2 py-2.5 flex items-center gap-[2px] cursor-ew-resize touch-none overflow-hidden"
           aria-label="Deck B Waveform Landing Cue Editor"
         >
           {/* Planned Buildup Highlight Region */}

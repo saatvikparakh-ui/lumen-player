@@ -7,6 +7,8 @@ import { AudioStreamBufferCache } from './audioStreamBufferCache';
 import { estimateLiveNextBeatSec } from './audioDspAnalyzerLogic';
 import { planAutoMixTransition } from './autoMixTransitionPlanner';
 import { LumenDjTransitionWorkletEngine } from './djTransitionWorkletEngine';
+import { planBuildToCueTransition } from '../mixstudio/buildToCuePlanner';
+import type { BuildToCuePlan, SavedMixProject } from '../mixstudio/mixStudioTypes';
 import type {
   AutoMixCapabilities,
   AutoMixPlan,
@@ -32,6 +34,13 @@ class LumenAutoMixController {
   private lastKnownTrackId: string | null = null;
   private lastKnownPositionSec = 0;
   private isPaused = false;
+  private activeSavedMix: {
+    project: SavedMixProject;
+    plan: BuildToCuePlan;
+    prewarmed: boolean;
+    triggered: boolean;
+    resolvedIncomingUrl: string | null;
+  } | null = null;
 
   private snap: AutoMixSnapshot = {
     state: 'IDLE',
@@ -60,6 +69,12 @@ class LumenAutoMixController {
 
       if (!activelyMixingToThisTrack && this.isBusyState(this.snap.state)) {
         void this.cancelPendingMix();
+      }
+      if (this.activeSavedMix) {
+        const isDeckA = track?.id === this.activeSavedMix.project.deckA.id;
+        if (!isDeckA) {
+          this.activeSavedMix = null;
+        }
       }
       this.autoPrepareTrackId = null;
       this.autoTriggeredForTrackId = null;
@@ -93,9 +108,51 @@ class LumenAutoMixController {
       }
       this.lastKnownPositionSec = posSec;
 
-      if (this.isPaused || !durSec || durSec < 18) return;
+      if (this.isPaused || !durSec || durSec < 10) return;
       const track = AudioEngine.getCurrentTrack();
       if (!track || track.id !== this.lastKnownTrackId) return;
+
+      // Saved Mix Studio Combined Playback: Song A (0:00 -> exitCueSec) -> exact transition -> Song B (to end)
+      if (this.activeSavedMix && track.id === this.activeSavedMix.project.deckA.id) {
+        const sm = this.activeSavedMix;
+        const exitSec = Math.max(2, Math.min(durSec - 3, sm.plan.exitCueSec));
+        if (!sm.prewarmed && posSec >= Math.max(0, exitSec - 12)) {
+          sm.prewarmed = true;
+          void AudioEngine.resolveTrackStreamForAutoMix(sm.project.deckB).then((res) => {
+            if (!res?.streamUrl || this.activeSavedMix !== sm) return;
+            sm.resolvedIncomingUrl = res.streamUrl;
+            const fullUrl = resolveApiUrl(res.streamUrl);
+            if (isNativeAndroid()) {
+              void LumenAudio.prepareAutoMixDeck({
+                trackId: sm.project.deckB.id,
+                url: fullUrl,
+                title: sm.project.deckB.title || 'Unknown Title',
+                artist: sm.project.deckB.artist || 'Unknown Artist',
+                album: sm.project.deckB.album || 'Lumen Mix',
+                artworkUrl: sm.project.deckB.artworkUrl ? resolveApiUrl(sm.project.deckB.artworkUrl) : '',
+                entryPositionMs: Math.round(Math.max(0, sm.plan.buildupStartSec) * 1000),
+                tempoRatio: sm.plan.tempoRatio || 1.0,
+                preservePitch: sm.plan.preservePitch !== false
+              }).catch(() => {});
+            } else {
+              AudioEngine.prewarmDesktopNextDeck(
+                res.streamUrl,
+                Math.max(0, sm.plan.buildupStartSec),
+                sm.plan.tempoRatio || 1.0,
+                sm.plan.preservePitch !== false,
+                sm.project.deckB.id
+              );
+            }
+          });
+        }
+        if (!sm.triggered && !this.isBusyState(this.snap.state) && posSec >= exitSec - 0.15) {
+          sm.triggered = true;
+          void this.executeSavedMixTransition(sm);
+        }
+        return;
+      }
+
+      if (durSec < 18) return;
 
       // Mode B: Optional Automatic AutoMix near track ending
       if (!AudioEngine.getAutomix() || AudioEngine.getRepeatMode() === 'one') return;
@@ -430,6 +487,195 @@ class LumenAutoMixController {
 
     if (this.isBusyState(this.snap.state)) {
       this.setTransientState('CANCELLED', 'Mix cancelled', 1200);
+    }
+  }
+
+  /**
+   * Plays a saved Mix Studio creation as a full continuous song right inside the normal Lumen player:
+   * plays Deck A from 0:00 -> executes the exact saved Build-to-Cue transition at Deck A's exit cue
+   * -> lands on Deck B's landing cue and plays Deck B all the way to the end.
+   */
+  async playSavedMixProject(project: SavedMixProject): Promise<void> {
+    this.init();
+    await this.cancelPendingMix();
+
+    const plan =
+      project.lastPlan ||
+      planBuildToCueTransition({
+        deckA: project.deckA,
+        deckB: project.deckB,
+        requestedLandingCueSec: project.landingCueSec,
+        requestedExitCueSec: project.exitCueSec,
+        buildupPreset: project.buildupPreset,
+        customBuildupBars: project.customBuildupBars,
+        cueSnapMode: project.cueSnapMode,
+        style: project.style,
+        mode: 'simple',
+        djControls: project.djControls
+      });
+
+    this.activeSavedMix = {
+      project,
+      plan,
+      prewarmed: false,
+      triggered: false,
+      resolvedIncomingUrl: null
+    };
+
+    AudioEngine.playTrack(project.deckA, [project.deckA, project.deckB]);
+  }
+
+  private async executeSavedMixTransition(sm: {
+    project: SavedMixProject;
+    plan: BuildToCuePlan;
+    resolvedIncomingUrl: string | null;
+  }): Promise<void> {
+    const opId = ++this.operationId;
+    this.clearTimers();
+
+    const incoming = sm.project.deckB;
+    const outgoing = sm.project.deckA;
+    const bp = sm.plan;
+
+    this.emit({
+      state: 'PREPARING',
+      mode: 'automatic',
+      outgoingTrackId: outgoing.id,
+      incomingTrackId: incoming.id,
+      incomingTrackTitle: incoming.title,
+      incomingTrackArtist: incoming.artist,
+      incomingArtworkUrl: incoming.artworkUrl || null,
+      progress: 0,
+      statusMessage: `Mixing ${sm.project.name}...`,
+      reason: bp.reason,
+      error: null
+    });
+
+    try {
+      const resolvedUrl =
+        sm.resolvedIncomingUrl ||
+        (await AudioEngine.resolveTrackStreamForAutoMix(incoming))?.streamUrl ||
+        '';
+      if (opId !== this.operationId) return;
+      if (!resolvedUrl) {
+        void AudioEngine.next();
+        this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
+        return;
+      }
+
+      const { positionSec } = AudioEngine.getActivePositionAndDuration();
+      const fadeSec = Math.max(1.5, Math.min(20, bp.buildupDurationSec || 8));
+      const mappedPlan: AutoMixPlan = {
+        id: `savedmix_${sm.project.id}_${Date.now()}`,
+        strategy: bp.strategy === 'echo-out' ? 'short-echo' : bp.strategy === 'filter-sweep' ? 'phrase-cut' : 'bass-swap',
+        triggerAtOutgoingSec: positionSec,
+        handoffOutgoingSec: positionSec + fadeSec * 0.5,
+        outgoingEndSec: positionSec + fadeSec,
+        incomingEntrySec: Math.max(0, bp.buildupStartSec),
+        durationSec: fadeSec,
+        handoffProgressRatio: 0.5,
+        tempoRatio: bp.tempoRatio || 1.0,
+        preservePitch: bp.preservePitch !== false,
+        gainCompensationDb: bp.gainCompensationDb || 0,
+        curveShape: 'dj_s_curve',
+        outgoingBassCutDb: bp.outgoingBassCutDb ?? -12,
+        incomingBassStartDb: bp.incomingBassStartDb ?? -12,
+        outgoingHighPassHz: bp.outgoingHighPassHz ?? 180,
+        echoOutWetGain: bp.echoOutWetGain ?? 0,
+        echoDelayMs: 375,
+        bpmA: bp.bpmA,
+        bpmB: bp.bpmB,
+        keyA: bp.keyA,
+        keyB: bp.keyB,
+        beatAligned: bp.beatAligned,
+        beatAlignmentConfidence: bp.analysisConfidence,
+        phraseConfidence: bp.analysisConfidence,
+        harmonicConfidence: bp.analysisConfidence,
+        qualityScore: 0.9,
+        estimatedRisk: 0.1,
+        scores: {
+          rhythmCompatibility: bp.analysisConfidence,
+          phraseCompatibility: bp.analysisConfidence,
+          harmonicCompatibility: bp.analysisConfidence,
+          energyCompatibility: 0.85,
+          audioReadiness: 1.0,
+          vocalCollisionPenalty: 0,
+          excessiveTempoPenalty: 0,
+          lowConfidencePenalty: 0,
+          contentSkipPenalty: 0,
+          totalScore: 0.9
+        },
+        reason: bp.reason || `Saved Mix: ${sm.project.name}`,
+        fallbackReason: undefined
+      };
+
+      this.emit({
+        state: 'MIXING',
+        progress: 0.02,
+        strategy: mappedPlan.strategy,
+        lastPlan: mappedPlan,
+        statusMessage: `Mixing into ${incoming.title}...`
+      });
+      this.armMixingWatchdog(opId, incoming, fadeSec);
+
+      if (isNativeAndroid()) {
+        this.pendingNativeIncomingTrack = incoming;
+        this.pendingNativeIncomingUrl = resolvedUrl;
+        const gainLinear = Math.min(1.15, Math.max(0.58, Math.pow(10, mappedPlan.gainCompensationDb / 20)));
+        const started = await LumenAudio.executeAutoMixTransition({
+          trackId: incoming.id,
+          url: resolveApiUrl(resolvedUrl),
+          title: incoming.title || 'Unknown Title',
+          artist: incoming.artist || 'Unknown Artist',
+          album: incoming.album || 'Lumen Mix',
+          artworkUrl: incoming.artworkUrl ? resolveApiUrl(incoming.artworkUrl) : '',
+          entryPositionMs: Math.round(mappedPlan.incomingEntrySec * 1000),
+          durationMs: Math.round(fadeSec * 1000),
+          tempoRatio: mappedPlan.tempoRatio,
+          preservePitch: mappedPlan.preservePitch,
+          gainCompensationLinear: gainLinear,
+          enableBassSwapEq: mappedPlan.outgoingBassCutDb < -1,
+          curveShape: mappedPlan.curveShape
+        });
+        if (!started?.started) {
+          this.clearMixingWatchdog();
+          this.pendingNativeIncomingTrack = null;
+          this.pendingNativeIncomingUrl = null;
+          void AudioEngine.next();
+          this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
+        }
+        return;
+      }
+
+      await AudioEngine.executeDesktopAutoMixTransition({
+        incomingTrack: incoming,
+        resolvedUrl,
+        plan: mappedPlan,
+        scheduleDelaySec: 0.03,
+        onProgress: (p) => {
+          if (opId === this.operationId) this.emit({ progress: p });
+        },
+        onMetadataHandoff: () => {},
+        onComplete: () => {
+          if (opId === this.operationId) {
+            this.clearMixingWatchdog();
+            this.finishMixSuccess();
+          }
+        },
+        onCancelOrError: () => {
+          if (opId === this.operationId) {
+            this.clearMixingWatchdog();
+            void AudioEngine.next();
+            this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
+          }
+        }
+      });
+    } catch {
+      if (opId === this.operationId) {
+        this.clearMixingWatchdog();
+        void AudioEngine.next();
+        this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
+      }
     }
   }
 

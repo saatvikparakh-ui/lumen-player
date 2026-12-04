@@ -831,12 +831,16 @@ export const App: React.FC = () => {
   }, [currentUser?.uid, currentUser?.username, currentUser?.displayName, currentUser?.email, currentUser?.isGuest]);
 
   const handlePlayTrack = (track: Track, queue?: Track[]) => {
-    // If user tapped a saved mix inside Library -> "My Mixes", open it in Mix Studio!
+    // If user tapped a saved mix inside Library -> "My Mixes", play it as a full combined song
+    // right inside the normal Lumen player (Song A from 0:00 -> saved transition -> Song B to end)!
     const mixProjectId = (track as any)?.mixProjectId;
     if (mixProjectId) {
-      setActiveMixProjectId(mixProjectId);
-      setCurrentView('mixstudio');
-      return;
+      const proj = MixProjectStore.getProject(mixProjectId);
+      if (proj) {
+        void LumenAutoMixService.playSavedMixProject(proj);
+        setCurrentView('player');
+        return;
+      }
     }
     addRecentTrack(track);
     try {
@@ -859,6 +863,10 @@ export const App: React.FC = () => {
 
   const handlePlayAll = (tracks: Track[]) => {
     if (tracks.length > 0) {
+      if ((tracks[0] as any)?.mixProjectId) {
+        handlePlayTrack(tracks[0], tracks);
+        return;
+      }
       AudioEngine.playTrack(tracks[0], tracks);
       setCurrentView('player');
     }

@@ -220,18 +220,27 @@ class MixProjectStoreClass {
    */
   buildMyMixesLibraryPlaylist(): CustomPlaylist {
     const projects = this.listProjects();
-    const tracks: Track[] = projects.map((p) => ({
-      ...compactTrackRef(p.deckB),
-      id: `mixtrack_${p.id}`,
-      title: p.name,
-      artist: `${p.deckA.title} → ${p.deckB.title}`,
-      album: `Lumen Mix · Cue ${Math.floor(p.landingCueSec / 60)}:${String(Math.floor(p.landingCueSec % 60)).padStart(2, '0')}`,
-      artworkUrl: p.deckB.artworkUrl || p.deckA.artworkUrl || null,
-      hasArtwork: Boolean(p.deckB.artworkUrl || p.deckA.artworkUrl),
-      addedAt: p.updatedAt,
-      // Tag so tapping plays through Mix Studio live engine!
-      mixProjectId: p.id
-    } as Track & { mixProjectId: string }));
+    const fmtCue = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    const tracks: Track[] = projects.map((p) => {
+      const exitSec = p.lastPlan?.exitCueSec ?? p.exitCueSec ?? Math.max(10, (p.deckA.duration || 180) - 20);
+      const buildupSec = p.lastPlan?.buildupDurationSec ?? 12;
+      const landingSec = p.lastPlan?.resolvedLandingCueSec ?? p.landingCueSec;
+      const remainingB = Math.max(15, (p.deckB.duration || 180) - landingSec);
+      const combinedDuration = Math.round(exitSec + buildupSec + remainingB);
+      return {
+        ...compactTrackRef(p.deckB),
+        id: `mixtrack_${p.id}`,
+        title: p.name,
+        artist: `${p.deckA.title} → ${p.deckB.title}`,
+        album: `Combined Mix · ${fmtCue(exitSec)} → ${fmtCue(landingSec)}`,
+        duration: combinedDuration,
+        artworkUrl: p.deckB.artworkUrl || p.deckA.artworkUrl || null,
+        hasArtwork: Boolean(p.deckB.artworkUrl || p.deckA.artworkUrl),
+        addedAt: p.updatedAt,
+        // Tag so tapping plays the full combined mix right inside the normal Lumen player!
+        mixProjectId: p.id
+      } as Track & { mixProjectId: string };
+    });
 
     return {
       id: MY_MIXES_PLAYLIST_ID,
