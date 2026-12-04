@@ -276,7 +276,12 @@ class MixStudioAudioEngineClass {
     }
 
     const resolved = await PlaybackResolver.resolvePlayback(track);
-    const audioUrl = (resolved as any)?.url || (resolved as any)?.src || '';
+    const audioUrl =
+      resolved?.streamUrl ||
+      (resolved as any)?.url ||
+      (resolved as any)?.src ||
+      track.streamUrl ||
+      '';
     if (!audioUrl) {
       throw new Error(`Could not resolve playable audio for "${track.title}".`);
     }
@@ -321,7 +326,12 @@ class MixStudioAudioEngineClass {
   async analyzeTrackForStudio(track: Track) {
     try {
       const resolved = await PlaybackResolver.resolvePlayback(track);
-      const audioUrl = (resolved as any)?.url || (resolved as any)?.src || '';
+      const audioUrl =
+        resolved?.streamUrl ||
+        (resolved as any)?.url ||
+        (resolved as any)?.src ||
+        track.streamUrl ||
+        '';
       if (!audioUrl) return null;
       return await AudioAnalyzerService.analyzeTrack(track, audioUrl);
     } catch {
@@ -608,8 +618,8 @@ class MixStudioAudioEngineClass {
       PlaybackResolver.resolvePlayback(project.deckA),
       PlaybackResolver.resolvePlayback(project.deckB)
     ]);
-    const urlA = (resA as any)?.url || (resA as any)?.src || '';
-    const urlB = (resB as any)?.url || (resB as any)?.src || '';
+    const urlA = resA?.streamUrl || (resA as any)?.url || (resA as any)?.src || project.deckA.streamUrl || '';
+    const urlB = resB?.streamUrl || (resB as any)?.url || (resB as any)?.src || project.deckB.streamUrl || '';
     if (!urlA || !urlB) {
       throw new Error('Could not resolve local audio files for export.');
     }

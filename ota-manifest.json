@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.3.0",
-  "webBundleVersion": "2.3.0",
+  "appVersion": "2.3.1",
+  "webBundleVersion": "2.3.1",
   "minNativeVersionCode": 24,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "72fa37ff5e97385e3ce7e3a2e99cac74a19ba1648d3f6e07fb31136212ed4013",
+  "webBundleSha256": "a860fe19268b26382b486be3b76c204997ba800170a7f237bfcb84c8409db3a2",
   "androidNative": {
     "versionCode": 24,
-    "versionName": "2.3.0",
+    "versionName": "2.3.1",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
     "apkSha256": "99d8b177a9078af7ebb3f4d2543c99a5ba806e8bcbb56514388c55a088cbf2fa",
-    "releaseNotes": "Lumen v2.3.0 — Introducing Lumen Mix Studio (Build-to-Cue mixing in Simple & DJ Modes, dedicated My Mixes playlist in Library, shareable Mix Recipes, and authorized local WAV export)."
+    "releaseNotes": "Lumen v2.3.1 — Fixed Mix Studio audio resolution (resolved.streamUrl) so Preview, Hear Cue, BPM/Key analysis, and Build & Mix play cleanly, and fixed Desktop & Mobile scrolling in Mix Studio."
   },
   "windows": {
-    "version": "2.3.0",
+    "version": "2.3.1",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "328180dd50863a8b76a630c25286ed6fe2596578e912160a8f62a08c6f0e068a",
-    "releaseNotes": "Lumen v2.3.0 — Introducing Lumen Mix Studio (Build-to-Cue mixing in Simple & DJ Modes, dedicated My Mixes playlist in Library, shareable Mix Recipes, and authorized local WAV export)."
+    "installerSha256": "aebd3f34d335591518a1445a2088290fc58c329fd183601b2ad612837bcc401e",
+    "releaseNotes": "Lumen v2.3.1 — Fixed Mix Studio audio resolution (resolved.streamUrl) so Preview, Hear Cue, BPM/Key analysis, and Build & Mix play cleanly, and fixed Desktop & Mobile scrolling in Mix Studio."
   },
-  "releaseNotes": "Lumen v2.3.0 — Introducing Lumen Mix Studio (Build-to-Cue mixing in Simple & DJ Modes, dedicated My Mixes playlist in Library, shareable Mix Recipes, and authorized local WAV export).",
-  "publishedAt": "2026-12-04T16:38:53.093Z"
+  "releaseNotes": "Lumen v2.3.1 — Fixed Mix Studio audio resolution (resolved.streamUrl) so Preview, Hear Cue, BPM/Key analysis, and Build & Mix play cleanly, and fixed Desktop & Mobile scrolling in Mix Studio.",
+  "publishedAt": "2026-12-04T16:54:56.328Z"
 }

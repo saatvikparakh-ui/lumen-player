@@ -350,10 +350,11 @@ export const MixStudioView: React.FC<Props> = ({
   const buildupStartPct = Math.max(0, Math.min(landingPct, ((plan?.buildupStartSec ?? Math.max(0, landingCueSec - 12)) / deckBDuration) * 100));
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 pt-20 sm:pt-24 pb-44 sm:pb-28 space-y-4 select-none animate-fadeIn">
+    <div className="fixed inset-0 z-10 overflow-y-auto overscroll-y-contain scrollbar-thin">
+      <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 pt-[78px] sm:pt-24 pb-52 sm:pb-36 space-y-3.5 sm:space-y-4 select-none animate-fadeIn">
       {/* Compact Top Control Bar: Simple | DJ Segmented Pill + Saved Mixes Drawer Button */}
       <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex p-1 rounded-full bg-black/55 border border-white/15 backdrop-blur-xl">
+        <div className="inline-flex p-1 rounded-full bg-[#0B0E17]/80 border border-white/15 backdrop-blur-2xl shadow-lg">
           {(['simple', 'dj'] as const).map((m) => (
             <button
               key={m}
@@ -377,7 +378,7 @@ export const MixStudioView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setShowSavedDrawer((prev) => !prev)}
-            className="px-3 py-1.5 rounded-full bg-black/50 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white/85 flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-full bg-[#0B0E17]/80 hover:bg-white/15 border border-white/15 backdrop-blur-2xl text-xs font-semibold text-white/90 flex items-center gap-1.5 cursor-pointer shadow-lg"
           >
             <FolderOpen className="w-3.5 h-3.5 text-lumen-cyan" />
             <span>My Mixes ({savedProjects.length})</span>
@@ -1118,6 +1119,7 @@ export const MixStudioView: React.FC<Props> = ({
         }}
         onClose={() => setPickerDeck(null)}
       />
+      </div>
     </div>
   );
 };
