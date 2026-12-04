@@ -2871,6 +2871,7 @@ export class AudioEngine {
 
     if (incomingAudio.src !== fullUrl) {
       incomingAudio.src = fullUrl;
+      try { incomingAudio.load(); } catch (_) {}
     }
     incomingAudio.preload = 'auto';
     incomingAudio.playbackRate = preservePitch ? tempoRatio : 1.0;
@@ -2936,6 +2937,9 @@ export class AudioEngine {
     const fullIncomingUrl = cachedBlobUrl || resolveApiUrl(resolvedUrl);
     if (incomingAudio.src !== fullIncomingUrl) {
       incomingAudio.src = fullIncomingUrl;
+      try { incomingAudio.load(); } catch (_) {}
+    } else if (incomingAudio.readyState === 0) {
+      try { incomingAudio.load(); } catch (_) {}
     }
     incomingAudio.preload = 'auto';
     incomingAudio.playbackRate = plan.preservePitch ? plan.tempoRatio : 1.0;
@@ -2988,7 +2992,10 @@ export class AudioEngine {
           const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
           this.activeDeck = incomingDeckId;
           this.audio = incomingAudio;
-          this.currentTrack = committed?.track || incomingTrack;
+          const promotedTrack = committed?.track || incomingTrack;
+          this.currentTrack = promotedTrack.streamUrl
+            ? promotedTrack
+            : { ...promotedTrack, streamUrl: resolvedUrl };
           this.currentTrackSource = committed?.source || 'user';
           this.currentTrackAccumulatedSeconds = 0;
           this.currentTrackLogged = false;
@@ -3356,7 +3363,10 @@ export class AudioEngine {
         const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
         this.activeDeck = incomingDeckId;
         this.audio = incomingAudio;
-        this.currentTrack = committed?.track || incomingTrack;
+        const promotedTrack = committed?.track || incomingTrack;
+        this.currentTrack = promotedTrack.streamUrl
+          ? promotedTrack
+          : { ...promotedTrack, streamUrl: resolvedUrl };
         this.currentTrackSource = committed?.source || 'user';
         this.currentTrackAccumulatedSeconds = 0;
         this.currentTrackLogged = false;
@@ -3413,11 +3423,14 @@ export class AudioEngine {
   /**
    * Synchronizes frontend state & queue cleanly when Android native ExoPlayer executes an AutoMix transition.
    */
-  static handleNativeAutoMixCompleted(incomingTrack: Track): void {
+  static handleNativeAutoMixCompleted(incomingTrack: Track, resolvedStreamUrl?: string): void {
     if (!this.currentTrack || this.currentTrack.id !== incomingTrack.id) {
       this.finishTrackTelemetry(this.currentTrack, 'completed');
       const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
-      this.currentTrack = committed?.track || incomingTrack;
+      const promotedTrack = committed?.track || incomingTrack;
+      this.currentTrack = promotedTrack.streamUrl || !resolvedStreamUrl
+        ? promotedTrack
+        : { ...promotedTrack, streamUrl: resolvedStreamUrl };
       this.currentTrackSource = committed?.source || 'user';
       this.currentTrackAccumulatedSeconds = 0;
       this.currentTrackLogged = false;

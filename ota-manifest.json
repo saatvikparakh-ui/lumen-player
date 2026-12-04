@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.3.1",
-  "webBundleVersion": "2.3.1",
+  "appVersion": "2.3.2",
+  "webBundleVersion": "2.3.2",
   "minNativeVersionCode": 24,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "a860fe19268b26382b486be3b76c204997ba800170a7f237bfcb84c8409db3a2",
+  "webBundleSha256": "fc9e1e428fb345b9449c910a40171a6cb1b03f2fead895fd1bd7927d2bbead18",
   "androidNative": {
     "versionCode": 24,
-    "versionName": "2.3.1",
+    "versionName": "2.3.2",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
     "apkSha256": "99d8b177a9078af7ebb3f4d2543c99a5ba806e8bcbb56514388c55a088cbf2fa",
-    "releaseNotes": "Lumen v2.3.1 — Fixed Mix Studio audio resolution (resolved.streamUrl) so Preview, Hear Cue, BPM/Key analysis, and Build & Mix play cleanly, and fixed Desktop & Mobile scrolling in Mix Studio."
+    "releaseNotes": "Lumen v2.3.2 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
   },
   "windows": {
-    "version": "2.3.1",
+    "version": "2.3.2",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "aebd3f34d335591518a1445a2088290fc58c329fd183601b2ad612837bcc401e",
-    "releaseNotes": "Lumen v2.3.1 — Fixed Mix Studio audio resolution (resolved.streamUrl) so Preview, Hear Cue, BPM/Key analysis, and Build & Mix play cleanly, and fixed Desktop & Mobile scrolling in Mix Studio."
+    "installerSha256": "38071809bc146c36dbcba92b8b3d3c05648ccecc58c7fdbd00131991022b1541",
+    "releaseNotes": "Lumen v2.3.2 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
   },
-  "releaseNotes": "Lumen v2.3.1 — Fixed Mix Studio audio resolution (resolved.streamUrl) so Preview, Hear Cue, BPM/Key analysis, and Build & Mix play cleanly, and fixed Desktop & Mobile scrolling in Mix Studio.",
-  "publishedAt": "2026-12-04T16:54:56.328Z"
+  "releaseNotes": "Lumen v2.3.2 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).",
+  "publishedAt": "2026-12-04T17:10:08.087Z"
 }

@@ -160,10 +160,13 @@ class LumenAutoMixController {
             progress: typeof ev.progress === 'number' ? Math.max(0, Math.min(1, ev.progress)) : this.snap.progress
           });
         } else if (ev.stage === 'completed') {
+          this.clearMixingWatchdog();
           const target = this.pendingNativeIncomingTrack;
+          const targetUrl = this.pendingNativeIncomingUrl || undefined;
           if (target) {
-            AudioEngine.handleNativeAutoMixCompleted(target);
+            AudioEngine.handleNativeAutoMixCompleted(target, targetUrl);
             this.pendingNativeIncomingTrack = null;
+            this.pendingNativeIncomingUrl = null;
           }
           this.patchActiveDiagnostic({
             queueHandoffStatus: 'Committed Once (Native Media3)',
@@ -171,13 +174,23 @@ class LumenAutoMixController {
           });
           this.finishMixSuccess();
         } else if (ev.stage === 'cancelled') {
+          this.clearMixingWatchdog();
           this.pendingNativeIncomingTrack = null;
+          this.pendingNativeIncomingUrl = null;
           this.patchActiveDiagnostic({ completionStatus: 'Cancelled (Native)' });
           this.setTransientState('CANCELLED', 'Mix cancelled');
         } else if (ev.stage === 'error') {
+          this.clearMixingWatchdog();
+          const fallbackTarget = this.pendingNativeIncomingTrack;
           this.pendingNativeIncomingTrack = null;
+          this.pendingNativeIncomingUrl = null;
           this.patchActiveDiagnostic({ completionStatus: `Error: ${ev.message || 'Native Transition failed'}` });
-          this.setTransientState('ERROR', ev.message || 'Transition failed');
+          if (fallbackTarget) {
+            void AudioEngine.next();
+            this.setTransientState('COMPLETED', `Switched to ${fallbackTarget.title}`, 1400);
+          } else {
+            this.setTransientState('ERROR', ev.message || 'Transition failed');
+          }
         }
       }).catch(() => {});
 
@@ -188,6 +201,41 @@ class LumenAutoMixController {
   }
 
   private pendingNativeIncomingTrack: Track | null = null;
+  private pendingNativeIncomingUrl: string | null = null;
+  private mixingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private clearMixingWatchdog(): void {
+    if (this.mixingWatchdogTimer) {
+      clearTimeout(this.mixingWatchdogTimer);
+      this.mixingWatchdogTimer = null;
+    }
+  }
+
+  private armMixingWatchdog(opId: number, incoming: Track, expectedDurationSec: number): void {
+    this.clearMixingWatchdog();
+    const timeoutMs = Math.max(8500, Math.round((expectedDurationSec + 6.5) * 1000));
+    this.mixingWatchdogTimer = setTimeout(() => {
+      if (opId !== this.operationId || this.snap.state !== 'MIXING') return;
+      this.mixingWatchdogTimer = null;
+      this.pendingNativeIncomingTrack = null;
+      this.pendingNativeIncomingUrl = null;
+      if (isNativeAndroid()) {
+        void LumenAudio.cancelAutoMixTransition().catch(() => {});
+      } else {
+        AudioEngine.cancelDesktopAutoMixTransition();
+      }
+      // Guarantee forward progress to the incoming track so Mix Next can never hang on song B -> C
+      const current = AudioEngine.getCurrentTrack();
+      if (!current || current.id !== incoming.id) {
+        void AudioEngine.next();
+      }
+      this.patchActiveDiagnostic({
+        completionStatus: 'Watchdog Recovered -> Switched Cleanly',
+        queueHandoffStatus: 'Recovered'
+      });
+      this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
+    }, timeoutMs);
+  }
 
   private isBusyState(s: MixState): boolean {
     return s === 'PREPARING' || s === 'WAITING_FOR_BEAT' || s === 'MIXING';
@@ -260,6 +308,7 @@ class LumenAutoMixController {
       clearTimeout(this.statusResetTimer);
       this.statusResetTimer = null;
     }
+    this.clearMixingWatchdog();
   }
 
   private setTransientState(state: MixState, message: string | null, durationMs = 2400): void {
@@ -418,6 +467,12 @@ class LumenAutoMixController {
 
     const opId = ++this.operationId;
     this.clearTimers();
+    // Sync lastKnownPositionSec right at mix start so stale 0s after a previous mix
+    // never triggers a false seek-cancellation mid-song (fixes B -> C 2nd Mix Next!)
+    const initialTiming = AudioEngine.getActivePositionAndDuration();
+    if (initialTiming.positionSec > 0) {
+      this.lastKnownPositionSec = initialTiming.positionSec;
+    }
 
     this.emit({
       state: 'PREPARING',
@@ -468,20 +523,6 @@ class LumenAutoMixController {
 
         const [resolvedOut, resolvedIn] = await Promise.all([
           (async (): Promise<TrackAnalysis> => {
-            // Ensure outgoing track audio is in AudioStreamBufferCache on Desktop so DJ AudioWorklet
-            // actually engages (<1ms PCM lock) instead of falling back to HTML5 crossfading!
-            if (
-              !isNativeAndroid() &&
-              !AudioEngine.getDataSaver() &&
-              outgoing.streamUrl &&
-              !AudioStreamBufferCache.getCachedMedia(outgoing.id)
-            ) {
-              void AudioStreamBufferCache.fetchOnceForPlaybackAndAnalysis(outgoing.id, outgoing.streamUrl, {
-                timeoutMs: 3200,
-                allowRemote: true
-              }).catch(() => {});
-            }
-
             const cached = AudioAnalyzerService.getCachedAnalysis(outgoing);
             if (cached && cached.capability === 'full_pcm') {
               return cached;
@@ -503,10 +544,15 @@ class LumenAutoMixController {
             if (cached && cached.capability !== 'metadata_only') {
               return cached;
             }
+            // Avoid starting a competing full-file remote download for outgoing during manual Mix Next
+            // (keeps Wi-Fi free for instant Deck B playback & saves data!)
+            if (mode === 'manual' && !isOutgoingLocal && !AudioStreamBufferCache.getCachedMedia(outgoing.id)) {
+              return cached || AudioAnalyzerService.createNeutralMetadataFallback(outgoing, durationSec);
+            }
             return AudioAnalyzerService.analyzeTrack(outgoing, {
               resolvedStreamUrl: outgoing.streamUrl,
               durationSec,
-              timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 2800 : 3400,
+              timeoutMs: isNativeAndroid() ? 2400 : mode === 'manual' ? 1600 : 2800,
               includeOutroTail: isOutgoingLocal,
               dataSaver: AudioEngine.getDataSaver()
             });
@@ -514,7 +560,7 @@ class LumenAutoMixController {
           AudioAnalyzerService.analyzeTrack(incoming, {
             resolvedStreamUrl: resolvedIncoming.streamUrl,
             durationSec: resolvedIncoming.duration,
-            timeoutMs: isNativeAndroid() ? 4200 : mode === 'manual' ? 3200 : 3800,
+            timeoutMs: isNativeAndroid() ? 2400 : mode === 'manual' ? 1800 : 3000,
             dataSaver: AudioEngine.getDataSaver()
           })
         ]);
@@ -710,9 +756,11 @@ class LumenAutoMixController {
         statusMessage: `${plan.reason}`
       });
       this.patchActiveDiagnostic({ completionStatus: 'Mixing Active' });
+      this.armMixingWatchdog(opId, incoming, plan.durationSec);
 
       if (isNativeAndroid()) {
         this.pendingNativeIncomingTrack = incoming;
+        this.pendingNativeIncomingUrl = resolvedIncoming.streamUrl;
         const gainLinear = Math.min(1.15, Math.max(0.58, Math.pow(10, plan.gainCompensationDb / 20)));
         const fullArtworkUrl = incoming.artworkUrl ? resolveApiUrl(incoming.artworkUrl) : '';
         const schedMs = Date.now();
@@ -740,7 +788,9 @@ class LumenAutoMixController {
             timingErrorMs: Date.now() - schedMs
           });
         } else {
+          this.clearMixingWatchdog();
           this.pendingNativeIncomingTrack = null;
+          this.pendingNativeIncomingUrl = null;
           this.patchActiveDiagnostic({ completionStatus: 'Native Fallback Next', queueHandoffStatus: 'Committed' });
           AudioEngine.next();
           this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
@@ -775,14 +825,22 @@ class LumenAutoMixController {
         },
         onComplete: () => {
           if (opId === this.operationId) {
+            this.clearMixingWatchdog();
             this.patchActiveDiagnostic({ completionStatus: 'Completed Cleanly' });
             this.finishMixSuccess();
           }
         },
         onCancelOrError: (errMsg) => {
           if (opId === this.operationId) {
+            this.clearMixingWatchdog();
             this.patchActiveDiagnostic({ completionStatus: `Error: ${errMsg || 'Mix failed'}` });
-            this.setTransientState('ERROR', errMsg || 'Mix failed');
+            // If manual Mix Next hits a deck playback hiccup, gracefully advance instead of stalling
+            if (mode === 'manual' && errMsg && !errMsg.toLowerCase().includes('cancel')) {
+              void AudioEngine.next();
+              this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
+            } else {
+              this.setTransientState('ERROR', errMsg || 'Mix failed');
+            }
           }
         }
       });

@@ -12,7 +12,6 @@ import {
 } from './audioDspAnalyzerLogic';
 import { AudioStreamBufferCache } from './audioStreamBufferCache';
 import { TrackAnalysisCache } from './trackAnalysisCache';
-import { enhanceAnalysisWithEssentiaWasm } from './essentiaMirAnalyzer';
 import type { TrackAnalysis } from './autoMixTypes';
 
 const MAX_CONCURRENT_ANALYSES = 2;
@@ -305,16 +304,8 @@ class AudioAnalyzerServiceClass {
                 knownDurationSec: effectiveDur
               });
 
-              const essentiaTargetPcm = midSlice?.pcm && midSlice.pcm.length >= introSlice.sampleRate * 8
-                ? midSlice.pcm
-                : introSlice.pcm;
-              const analysis = await enhanceAnalysisWithEssentiaWasm(
-                essentiaTargetPcm,
-                introSlice.sampleRate,
-                baseAnalysis
-              );
-
-              return TrackAnalysisCache.save(track, analysis);
+              // Fast native TypeScript multi-window DSP (<25ms, zero 2.5MB WASM main-thread stall)
+              return TrackAnalysisCache.save(track, baseAnalysis);
             }
           }
         }

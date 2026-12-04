@@ -57,6 +57,7 @@ class LumenDataUsageMonitorClass {
   private recentRequests: ObservedRequestSample[] = [];
   private sessionStartedAt = Date.now();
   private listeners = new Set<(snap: DataUsageSnapshot) => void>();
+  private emitTimer: ReturnType<typeof setTimeout> | null = null;
 
   setNetworkContext(type: string, isMetered: boolean, androidDataSaver: boolean): void {
     if (
@@ -111,53 +112,58 @@ class LumenDataUsageMonitorClass {
       else this.otherBytes += safeBytes;
     }
 
-    this.recentRequests = [
-      {
-        id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        timestamp: Date.now(),
-        category,
-        label: label.slice(0, 72),
-        bytes: cached ? 0 : safeBytes,
-        cached
-      },
-      ...this.recentRequests
-    ].slice(0, 24);
-
-    this.emit();
+    if (this.listeners.size > 0) {
+      this.recentRequests = [
+        {
+          id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: Date.now(),
+          category,
+          label: label.slice(0, 72),
+          bytes: cached ? 0 : safeBytes,
+          cached
+        },
+        ...this.recentRequests
+      ].slice(0, 24);
+      this.emit();
+    }
   }
 
   recordDuplicateAvoided(category: DataUsageCategory, label: string): void {
     this.duplicateRequestsAvoided++;
     this.cacheHits++;
-    this.recentRequests = [
-      {
-        id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        timestamp: Date.now(),
-        category,
-        label: `[Dedup] ${label.slice(0, 64)}`,
-        bytes: 0,
-        cached: true,
-        deduplicated: true
-      },
-      ...this.recentRequests
-    ].slice(0, 24);
-    this.emit();
+    if (this.listeners.size > 0) {
+      this.recentRequests = [
+        {
+          id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: Date.now(),
+          category,
+          label: `[Dedup] ${label.slice(0, 64)}`,
+          bytes: 0,
+          cached: true,
+          deduplicated: true
+        },
+        ...this.recentRequests
+      ].slice(0, 24);
+      this.emit();
+    }
   }
 
   recordCacheHit(category: DataUsageCategory, label: string): void {
     this.cacheHits++;
-    this.recentRequests = [
-      {
-        id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        timestamp: Date.now(),
-        category,
-        label: `[Cache] ${label.slice(0, 64)}`,
-        bytes: 0,
-        cached: true
-      },
-      ...this.recentRequests
-    ].slice(0, 24);
-    this.emit();
+    if (this.listeners.size > 0) {
+      this.recentRequests = [
+        {
+          id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: Date.now(),
+          category,
+          label: `[Cache] ${label.slice(0, 64)}`,
+          bytes: 0,
+          cached: true
+        },
+        ...this.recentRequests
+      ].slice(0, 24);
+      this.emit();
+    }
   }
 
   recordRebuffer(): void {
@@ -236,10 +242,15 @@ class LumenDataUsageMonitorClass {
   }
 
   private emit(): void {
-    const snap = this.getSnapshot();
-    this.listeners.forEach((fn) => {
-      try { fn(snap); } catch {}
-    });
+    if (this.listeners.size === 0 || this.emitTimer) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null;
+      if (this.listeners.size === 0) return;
+      const snap = this.getSnapshot();
+      this.listeners.forEach((fn) => {
+        try { fn(snap); } catch {}
+      });
+    }, 350);
   }
 }
 
