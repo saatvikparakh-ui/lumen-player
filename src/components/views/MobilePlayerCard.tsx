@@ -13,6 +13,7 @@ import {
   Heart,
   ListMusic,
   FolderPlus,
+  Share2,
   ChevronDown,
 } from 'lucide-react';
 import { Track, LyricLine } from '../../types/music';
@@ -44,6 +45,7 @@ export interface PlayerStageProps {
   onPrevTrack?: () => void;
   onOpenQueue?: () => void;
   onOpenAddToPlaylist?: (track: Track) => void;
+  onShareTrack?: (track: Track) => void;
   onCollapse?: () => void;
   bassScale?: number;
   spectrumBars?: number[];
@@ -75,6 +77,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
   onPrevTrack,
   onOpenQueue,
   onOpenAddToPlaylist,
+  onShareTrack,
   onCollapse,
   bassScale = 1,
   spectrumBars = [],
@@ -248,7 +251,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
   }
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center relative px-4 pt-[max(3.75rem,calc(env(safe-area-inset-top)+2.75rem))] pb-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.5rem))] overflow-hidden select-none">
+    <div className="h-full w-full flex flex-col items-center justify-center relative px-3 pt-[max(3.25rem,calc(env(safe-area-inset-top)+2.25rem))] pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] overflow-hidden select-none">
       {onCollapse && (
         <button
           onClick={() => {
@@ -264,7 +267,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
       )}
 
       <div
-        className={`w-full max-w-[384px] h-[min(590px,calc(100dvh-10.25rem))] flex flex-col justify-between rounded-3xl p-6 backdrop-blur-3xl shadow-2xl relative overflow-hidden ${
+        className={`w-full max-w-[440px] h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-4.25rem)] min-h-[540px] flex flex-col justify-between rounded-[28px] p-5 sm:p-6 backdrop-blur-3xl shadow-2xl relative overflow-hidden ${
           isPureDark
             ? 'bg-gradient-to-br from-white/[0.05] via-black/75 to-black/90 border border-white/10'
             : 'bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-white/[0.02] border border-white/15'
@@ -307,7 +310,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
           <div className="flex-1 flex flex-col items-center justify-center relative z-10 min-h-0">
             <div
               onClick={onToggleStage}
-              className="w-48 h-48 aspect-square rounded-2xl overflow-hidden shadow-2xl border border-white/15 relative group cursor-pointer flex-shrink-0"
+              className="w-[min(70vw,40dvh,320px)] h-[min(70vw,40dvh,320px)] aspect-square rounded-2xl overflow-hidden shadow-2xl border border-white/15 relative group cursor-pointer flex-shrink-0"
               title="Tap to view lyrics"
             >
               <CoverImage
@@ -521,21 +524,36 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
               />
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                WatchSoundService.playTick(1.0);
-                setIsShuffle(AudioEngine.toggleShuffle());
-              }}
-              className="p-2 text-zinc-400 hover:text-white transition-colors"
-              title={isShuffle ? 'Shuffle On' : 'Shuffle Off'}
-              aria-label="Toggle Shuffle"
-            >
-              <Shuffle
-                className="w-4 h-4 transition-colors"
-                style={isShuffle ? { color: accentTextColor } : undefined}
-              />
-            </button>
+            {onShareTrack ? (
+              <button
+                type="button"
+                onClick={() => {
+                  WatchSoundService.playTick(1.0);
+                  onShareTrack(currentTrack);
+                }}
+                className="p-2 text-zinc-300 hover:text-lumen-cyan transition-colors active:scale-90"
+                title="Share with Friends"
+                aria-label="Share with Friends"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  WatchSoundService.playTick(1.0);
+                  setIsShuffle(AudioEngine.toggleShuffle());
+                }}
+                className="p-2 text-zinc-400 hover:text-white transition-colors"
+                title={isShuffle ? 'Shuffle On' : 'Shuffle Off'}
+                aria-label="Toggle Shuffle"
+              >
+                <Shuffle
+                  className="w-4 h-4 transition-colors"
+                  style={isShuffle ? { color: accentTextColor } : undefined}
+                />
+              </button>
+            )}
 
             <button
               type="button"
@@ -556,7 +574,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
                 WatchSoundService.playTick(1.1);
                 onTogglePlay?.();
               }}
-              className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg transition-transform hover:scale-105 active:scale-95"
+              className="w-14 h-14 rounded-full flex items-center justify-center text-white shadow-lg transition-transform hover:scale-105 active:scale-95"
               style={{
                 backgroundColor: activeColor,
                 boxShadow: `0 0 22px ${withAlpha(activeColor, 0.52)}`,

@@ -1247,7 +1247,9 @@ public class LumenPlaybackService extends MediaSessionService {
             }
             return;
         }
-        if (enableBassSwapEq) {
+        // Only release system Equalizer if inline LumenDjAudioProcessor is unavailable
+        // (avoids tearing down Android audio effects mid-stream, which causes a 0.3-0.5s glitch!)
+        if (enableBassSwapEq && primaryDjProcessor == null) {
             releaseStudioClarityAudioFx();
         }
         final MediaItem incomingItem = buildMediaItem(trackId, url, title, artist, album, artworkUrl);

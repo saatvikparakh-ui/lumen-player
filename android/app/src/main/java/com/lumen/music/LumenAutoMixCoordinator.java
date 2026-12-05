@@ -182,8 +182,13 @@ public class LumenAutoMixCoordinator {
                 incomingPlayer = buildSecondaryPlayer();
                 incomingPlayer.setMediaItem(item, Math.max(0L, entryPositionMs));
             } else if (entryPositionMs > 0) {
+                // Skip redundant seekTo if already pre-buffered near entryPositionMs
+                // (prevents ExoPlayer from flushing its decoded buffer and causing a 0.5s pause!)
                 try {
-                    incomingPlayer.seekTo(entryPositionMs);
+                    long curPos = incomingPlayer.getCurrentPosition();
+                    if (Math.abs(curPos - entryPositionMs) > 350L) {
+                        incomingPlayer.seekTo(entryPositionMs);
+                    }
                 } catch (Exception ignored) {}
             }
 
@@ -208,7 +213,7 @@ public class LumenAutoMixCoordinator {
                     clearTimeoutRunnable();
 
                     final long startTime = System.currentTimeMillis();
-                    final long fadeMs = Math.max(800L, Math.min(12000L, durationMs));
+                    final long fadeMs = Math.max(800L, Math.min(30000L, durationMs));
                     final float safeGainTrim = Math.max(0.55f, Math.min(1.15f, gainCompensationLinear));
                     final boolean useDjSCurve = "dj_s_curve".equals(curveShape);
 

@@ -44,6 +44,8 @@ import { TopFriendsButton } from './components/layout/TopFriendsButton';
 import { SettingsHubModal } from './components/views/SettingsHubModal';
 import { MixStudioView } from './components/views/mixstudio/MixStudioView';
 import { MixProjectStore } from './services/mixstudio/mixProjectStore';
+import type { SavedMixProject } from './services/mixstudio/mixStudioTypes';
+import { ShareSongModal } from './components/views/friends/ShareSongModal';
 import { RatedSongsModal } from './components/views/RatedSongsModal';
 import { QueueDrawer } from './components/views/QueueDrawer';
 import { AddToPlaylistModal } from './components/views/AddToPlaylistModal';
@@ -92,6 +94,34 @@ export const App: React.FC = () => {
   const [previousView, setPreviousView] = useState<'home' | 'player' | 'playlist' | 'search' | 'mixstudio'>('home');
   const [activeMixProjectId, setActiveMixProjectId] = useState<string | null>(null);
   const [myMixesTick, setMyMixesTick] = useState(0);
+  const [shareModalState, setShareModalState] = useState<{
+    track: Track;
+    note?: string;
+    title?: string;
+  } | null>(null);
+  const [shareToast, setShareToast] = useState<string | null>(null);
+
+  const openShareTrackModal = useCallback((track: Track, note?: string, title?: string) => {
+    setShareModalState({ track, note, title });
+  }, []);
+
+  const openShareMixProjectModal = useCallback((proj: SavedMixProject) => {
+    const token = MixProjectStore.encodeSharePayload(proj);
+    const mixTrack: Track = {
+      ...proj.deckB,
+      id: `mixtrack_${proj.id}`,
+      title: proj.name,
+      artist: `${proj.deckA.title} → ${proj.deckB.title}`,
+      album: 'Lumen Mix Studio',
+      artworkUrl: proj.deckB.artworkUrl || proj.deckA.artworkUrl || null,
+      hasArtwork: Boolean(proj.deckB.artworkUrl || proj.deckA.artworkUrl)
+    };
+    setShareModalState({
+      track: mixTrack,
+      note: `Listen to my Lumen Mix "${proj.name}"! Code: ${token}`,
+      title: 'Share Mix with Friends'
+    });
+  }, []);
 
   useEffect(() => {
     return MixProjectStore.subscribe(() => setMyMixesTick((t) => t + 1));
@@ -1393,6 +1423,7 @@ export const App: React.FC = () => {
             onPrevTrack={handlePrevTrack}
             onOpenQueue={() => setIsQueueOpen(true)}
             onOpenAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+            onShareTrack={(t) => openShareTrackModal(t)}
             onCollapse={() => setCurrentView(previousView || 'home')}
             bassScale={bassScale}
             spectrumBars={spectrumBars}
@@ -1427,6 +1458,7 @@ export const App: React.FC = () => {
             onSelectArtist={setSelectedArtistName}
             onOpenQueue={() => setIsQueueOpen(true)}
             onOpenAddToPlaylist={(t) => setAddToPlaylistTrack(t)}
+            onShareTrack={(t) => openShareTrackModal(t)}
             tasteTracks={[...shelves.madeForYou, ...shelves.genreMixes]}
             onOpenTvBeam={() => setIsTvBeamModalOpen(true)}
             onModalChange={setIsPlaylistSubModalOpen}
@@ -1475,6 +1507,7 @@ export const App: React.FC = () => {
             dominantColor={visualDominantColor}
             initialProjectId={activeMixProjectId}
             onClearInitialProject={() => setActiveMixProjectId(null)}
+            onShareMixProject={openShareMixProjectModal}
           />
         )}
 
@@ -1598,6 +1631,33 @@ export const App: React.FC = () => {
         onPlayTrack={handlePlayTrack}
         onSaveQueueAsPlaylist={handleSaveQueueAsPlaylist}
       />
+
+      {/* GLOBAL SHARE SONG / MIX TO FRIENDS MODAL (Mini Player, Main Player, Playlist, Mix Studio) */}
+      <ShareSongModal
+        isOpen={Boolean(shareModalState)}
+        onClose={() => setShareModalState(null)}
+        defaultTrack={shareModalState?.track || currentTrack}
+        defaultNote={shareModalState?.note || ''}
+        headerTitle={shareModalState?.title}
+        friends={[]}
+        recentTracks={recentTracks}
+        currentUser={
+          currentUser
+            ? { ...currentUser, username: currentUser.username || currentUsername || null }
+            : null
+        }
+        dominantColor={dominantColor}
+        onShareSent={(msg) => {
+          setShareToast(msg);
+          window.setTimeout(() => setShareToast((prev) => (prev === msg ? null : prev)), 3000);
+        }}
+      />
+
+      {shareToast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-full bg-black/90 border border-lumen-cyan/50 text-xs font-bold text-cyan-200 shadow-2xl backdrop-blur-xl animate-fadeIn">
+          {shareToast}
+        </div>
+      )}
 
       {/* ADD TO PLAYLIST MODAL */}
       <AddToPlaylistModal
@@ -1771,6 +1831,7 @@ export const App: React.FC = () => {
           }}
           dominantColor={visualDominantColor}
           onOpenQueue={() => setIsQueueOpen(true)}
+          onShareTrack={(t) => openShareTrackModal(t)}
         />
       )}
 
@@ -1789,6 +1850,7 @@ export const App: React.FC = () => {
             setCurrentView('player');
           }}
           onSelectArtist={(artist) => setSelectedArtistName(artist)}
+          onShareTrack={(t) => openShareTrackModal(t)}
           dominantColor={visualDominantColor}
           isNavVisible={
             isBottomNavVisible &&

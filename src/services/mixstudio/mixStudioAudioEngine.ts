@@ -16,6 +16,7 @@ export type MixEngineStatus =
   | 'preparing'
   | 'previewing'
   | 'mixing'
+  | 'live_dj'
   | 'playing_deck_a'
   | 'playing_deck_b'
   | 'completed'
@@ -28,6 +29,8 @@ export interface MixStudioPlaybackSnapshot {
   deckBTimeSec: number;
   deckADurationSec: number;
   deckBDurationSec: number;
+  deckAPlaying: boolean;
+  deckBPlaying: boolean;
   activeLabel: string;
   errorMessage: string | null;
   ownsAudio: boolean;
@@ -99,10 +102,14 @@ class MixStudioAudioEngineClass {
     deckBTimeSec: 0,
     deckADurationSec: 0,
     deckBDurationSec: 0,
+    deckAPlaying: false,
+    deckBPlaying: false,
     activeLabel: 'Ready',
     errorMessage: null,
     ownsAudio: false
   };
+  private lastKnownBpmA: number | null = null;
+  private lastKnownBpmB: number | null = null;
   private listeners = new Set<(snap: MixStudioPlaybackSnapshot) => void>();
 
   private emit(): void {
@@ -264,6 +271,8 @@ class MixStudioAudioEngineClass {
     this.setState({
       status: 'idle',
       progress: 0,
+      deckAPlaying: false,
+      deckBPlaying: false,
       activeLabel: 'Stopped',
       errorMessage: null
     });
@@ -333,7 +342,11 @@ class MixStudioAudioEngineClass {
         track.streamUrl ||
         '';
       if (!audioUrl) return null;
-      return await AudioAnalyzerService.analyzeTrack(track, audioUrl);
+      return await AudioAnalyzerService.analyzeTrack(track, {
+        resolvedStreamUrl: audioUrl,
+        durationSec: resolved?.duration || track.duration,
+        timeoutMs: 3500
+      });
     } catch {
       return null;
     }
@@ -386,12 +399,147 @@ class MixStudioAudioEngineClass {
       this.deckB.el.volume = gainB;
     }
 
-    // Live Tempo Control on Deck B
-    if (this.deckB && typeof patch.tempoOffsetPct === 'number') {
-      const rate = Math.max(0.88, Math.min(1.12, 1 + patch.tempoOffsetPct / 100));
+    // Live Tempo Control on Deck B (combines BPM Sync + manual Tempo Offset!)
+    if (this.deckB) {
+      let baseRate = 1.0;
+      if (this.djControls.syncEnabled && this.lastKnownBpmA && this.lastKnownBpmB) {
+        let ratio = this.lastKnownBpmA / this.lastKnownBpmB;
+        if (ratio > 1.75) ratio /= 2;
+        else if (ratio < 0.62) ratio *= 2;
+        if (Math.abs(ratio - 1) <= 0.14) baseRate = ratio;
+      }
+      const offsetMult = 1 + (this.djControls.tempoOffsetPct || 0) / 100;
+      const rate = Math.max(0.85, Math.min(1.15, baseRate * offsetMult));
       this.deckB.el.playbackRate = rate;
       (this.deckB.el as any).preservesPitch = true;
     }
+  }
+
+  private snapToNearestBeat(targetSec: number, beats?: number[]): number {
+    if (!this.djControls.quantizeEnabled || !beats || beats.length === 0) return targetSec;
+    let best = targetSec;
+    let bestDiff = 0.6;
+    for (const b of beats) {
+      const d = Math.abs(b - targetSec);
+      if (d < bestDiff) {
+        bestDiff = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  private ensureLiveMonitorLoop(): void {
+    if (this.rafId !== null) return;
+    const tick = () => {
+      const aPlaying = Boolean(this.deckA && !this.deckA.el.paused && !this.deckA.el.ended);
+      const bPlaying = Boolean(this.deckB && !this.deckB.el.paused && !this.deckB.el.ended);
+
+      // Seamless DJ Section Looping on Deck A (repeats startSec -> endSec while blending!)
+      const loopA = this.djControls.loopDeckA;
+      if (
+        aPlaying &&
+        this.deckA &&
+        loopA &&
+        loopA.active &&
+        loopA.endSec > loopA.startSec + 0.35 &&
+        this.deckA.el.currentTime >= loopA.endSec - 0.045
+      ) {
+        this.deckA.el.currentTime = loopA.startSec;
+      }
+
+      this.setState({
+        deckATimeSec: this.deckA?.el.currentTime || 0,
+        deckBTimeSec: this.deckB?.el.currentTime || 0,
+        deckADurationSec: this.deckA?.el.duration || 0,
+        deckBDurationSec: this.deckB?.el.duration || 0,
+        deckAPlaying: aPlaying,
+        deckBPlaying: bPlaying,
+        status: aPlaying && bPlaying ? 'live_dj' : aPlaying ? 'playing_deck_a' : bPlaying ? 'playing_deck_b' : 'idle'
+      });
+
+      if (aPlaying || bPlaying) {
+        this.rafId = requestAnimationFrame(tick);
+      } else {
+        this.rafId = null;
+      }
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  /**
+   * True Simultaneous Dual-Deck Live DJ Transport:
+   * Plays or pauses Deck A or Deck B WITHOUT stopping the other deck, honoring live
+   * Crossfader, 3-Band EQ, Filter, BPM Sync, Tempo Offset, Quantize, and Section Looping!
+   */
+  async toggleLiveDeck(
+    which: 'A' | 'B',
+    track: Track,
+    startSec?: number,
+    bpmA?: number | null,
+    bpmB?: number | null,
+    beats?: number[]
+  ): Promise<void> {
+    if (typeof bpmA === 'number') this.lastKnownBpmA = bpmA;
+    if (typeof bpmB === 'number') this.lastKnownBpmB = bpmB;
+
+    const existing = which === 'A' ? this.deckA : this.deckB;
+    if (existing && existing.loadedTrackId === track.id && !existing.el.paused) {
+      existing.el.pause();
+      const other = which === 'A' ? this.deckB : this.deckA;
+      const otherPlaying = Boolean(other && !other.el.paused && !other.el.ended);
+      this.setState({
+        deckAPlaying: which === 'A' ? false : otherPlaying,
+        deckBPlaying: which === 'B' ? false : otherPlaying,
+        status: otherPlaying ? (which === 'A' ? 'playing_deck_b' : 'playing_deck_a') : 'idle',
+        activeLabel: otherPlaying ? `Live DJ: Deck ${which === 'A' ? 'B' : 'A'} playing` : 'Paused'
+      });
+      return;
+    }
+
+    this.acquireAudioOwnership();
+    this.setState({ activeLabel: `Loading Deck ${which}...`, errorMessage: null });
+
+    try {
+      const deck = await this.resolveAndLoadDeck(which, track);
+      const ctx = this.ensureAudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
+      if (typeof startSec === 'number' && Number.isFinite(startSec)) {
+        const snapped = this.snapToNearestBeat(startSec, beats);
+        deck.el.currentTime = Math.max(0, Math.min(snapped, (deck.el.duration || track.duration || 180) - 1));
+      }
+
+      // Apply live Crossfader, EQ, Filter, and BPM Sync + Tempo Offset right before play!
+      this.updateDjControls({});
+      await deck.el.play();
+
+      const aPlaying = Boolean(this.deckA && !this.deckA.el.paused);
+      const bPlaying = Boolean(this.deckB && !this.deckB.el.paused);
+      this.setState({
+        deckAPlaying: aPlaying,
+        deckBPlaying: bPlaying,
+        status: aPlaying && bPlaying ? 'live_dj' : which === 'A' ? 'playing_deck_a' : 'playing_deck_b',
+        activeLabel: aPlaying && bPlaying ? 'Live DJ: Both Decks Active' : `Live Deck ${which}: ${track.title}`
+      });
+      this.ensureLiveMonitorLoop();
+    } catch (err: any) {
+      this.setState({
+        status: 'error',
+        errorMessage: err?.message || `Unable to play Deck ${which}.`
+      });
+    }
+  }
+
+  jumpDeckTo(which: 'A' | 'B', targetSec: number, beats?: number[]): void {
+    const deck = which === 'A' ? this.deckA : this.deckB;
+    if (!deck) return;
+    const snapped = this.snapToNearestBeat(targetSec, beats);
+    try {
+      deck.el.currentTime = Math.max(0, Math.min(snapped, (deck.el.duration || 180) - 0.5));
+    } catch {}
   }
 
   async playSingleDeckAt(which: 'A' | 'B', track: Track, startSec: number): Promise<void> {
@@ -477,7 +625,9 @@ class MixStudioAudioEngineClass {
       if (dA.filter) dA.filter.type = 'allpass';
 
       // Prepare Deck B right at buildupStartSec (lands at resolvedLandingCueSec after buildupSec!)
-      dB.el.playbackRate = plan.tempoRatio || 1.0;
+      const djTempoMult = 1 + (this.djControls.tempoOffsetPct || 0) / 100;
+      const effectiveTempoB = Math.max(0.85, Math.min(1.15, (plan.tempoRatio || 1.0) * djTempoMult));
+      dB.el.playbackRate = effectiveTempoB;
       (dB.el as any).preservesPitch = plan.preservePitch !== false;
       dB.el.currentTime = Math.max(0, plan.buildupStartSec);
       if (dB.gain) {
@@ -578,6 +728,17 @@ class MixStudioAudioEngineClass {
 
       const tick = () => {
         if (this.state.status !== 'previewing' && this.state.status !== 'mixing') return;
+        // Honor active Deck A section loop during Preview / Build & Mix too!
+        const loopA = this.djControls.loopDeckA;
+        if (
+          loopA &&
+          loopA.active &&
+          !dA.el.paused &&
+          loopA.endSec > loopA.startSec + 0.35 &&
+          dA.el.currentTime >= loopA.endSec - 0.045
+        ) {
+          dA.el.currentTime = loopA.startSec;
+        }
         const elapsed = (performance.now() - startedWallMs) / 1000;
         const pct = isPreview
           ? Math.min(1, elapsed / Math.max(1, totalRunSec))
@@ -587,7 +748,9 @@ class MixStudioAudioEngineClass {
           deckATimeSec: dA.el.currentTime || 0,
           deckBTimeSec: dB.el.currentTime || 0,
           deckADurationSec: dA.el.duration || deckATrack.duration || 0,
-          deckBDurationSec: dB.el.duration || deckBTrack.duration || 0
+          deckBDurationSec: dB.el.duration || deckBTrack.duration || 0,
+          deckAPlaying: !dA.el.paused && !dA.el.ended,
+          deckBPlaying: !dB.el.paused && !dB.el.ended
         });
         this.rafId = requestAnimationFrame(tick);
       };

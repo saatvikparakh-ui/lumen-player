@@ -115,13 +115,25 @@ class LumenAutoMixController {
       // Saved Mix Studio Combined Playback: Song A (0:00 -> exitCueSec) -> exact transition -> Song B (to end)
       if (this.activeSavedMix && track.id === this.activeSavedMix.project.deckA.id) {
         const sm = this.activeSavedMix;
-        const exitSec = Math.max(2, Math.min(durSec - 3, sm.plan.exitCueSec));
-        if (!sm.prewarmed && posSec >= Math.max(0, exitSec - 12)) {
+        const fadeDur = Math.max(1.5, Math.min(28, sm.plan.buildupDurationSec || 8));
+        // If user left Deck A in Auto mode (exitCueSec === null), anchor cleanly to real durSec
+        const rawExitSec =
+          typeof sm.project.exitCueSec === 'number' && Number.isFinite(sm.project.exitCueSec)
+            ? sm.project.exitCueSec
+            : Math.max(4, durSec - fadeDur - 4);
+        const exitSec = Math.max(2, Math.min(durSec - Math.min(fadeDur + 0.5, durSec * 0.45), rawExitSec));
+
+        // Pre-warm 18s ahead (or immediately if exitSec <= 18s) so Deck B enters with 0ms pause!
+        if (!sm.prewarmed && posSec >= Math.max(0, exitSec - 18)) {
           sm.prewarmed = true;
           void AudioEngine.resolveTrackStreamForAutoMix(sm.project.deckB).then((res) => {
             if (!res?.streamUrl || this.activeSavedMix !== sm) return;
             sm.resolvedIncomingUrl = res.streamUrl;
             const fullUrl = resolveApiUrl(res.streamUrl);
+            const djTempo =
+              sm.project.djControls?.tempoOffsetPct && Math.abs(sm.project.djControls.tempoOffsetPct) > 0.1
+                ? Math.max(0.88, Math.min(1.12, 1 + sm.project.djControls.tempoOffsetPct / 100))
+                : sm.plan.tempoRatio || 1.0;
             if (isNativeAndroid()) {
               void LumenAudio.prepareAutoMixDeck({
                 trackId: sm.project.deckB.id,
@@ -131,21 +143,21 @@ class LumenAutoMixController {
                 album: sm.project.deckB.album || 'Lumen Mix',
                 artworkUrl: sm.project.deckB.artworkUrl ? resolveApiUrl(sm.project.deckB.artworkUrl) : '',
                 entryPositionMs: Math.round(Math.max(0, sm.plan.buildupStartSec) * 1000),
-                tempoRatio: sm.plan.tempoRatio || 1.0,
+                tempoRatio: djTempo,
                 preservePitch: sm.plan.preservePitch !== false
               }).catch(() => {});
             } else {
               AudioEngine.prewarmDesktopNextDeck(
                 res.streamUrl,
                 Math.max(0, sm.plan.buildupStartSec),
-                sm.plan.tempoRatio || 1.0,
+                djTempo,
                 sm.plan.preservePitch !== false,
                 sm.project.deckB.id
               );
             }
           });
         }
-        if (!sm.triggered && !this.isBusyState(this.snap.state) && posSec >= exitSec - 0.15) {
+        if (!sm.triggered && !this.isBusyState(this.snap.state) && posSec >= exitSec - 0.12) {
           sm.triggered = true;
           void this.executeSavedMixTransition(sm);
         }
@@ -564,24 +576,37 @@ class LumenAutoMixController {
       }
 
       const { positionSec } = AudioEngine.getActivePositionAndDuration();
-      const fadeSec = Math.max(1.5, Math.min(20, bp.buildupDurationSec || 8));
+      const fadeSec = Math.max(1.5, Math.min(28, bp.buildupDurationSec || 8));
+      const dj = sm.project.djControls;
+      const effectiveTempoRatio =
+        dj?.tempoOffsetPct && Math.abs(dj.tempoOffsetPct) > 0.1
+          ? Math.max(0.88, Math.min(1.12, 1 + dj.tempoOffsetPct / 100))
+          : bp.tempoRatio || 1.0;
+      const effectiveEchoWet =
+        typeof dj?.fxEchoWet === 'number' && dj.fxEchoWet > 0.01
+          ? dj.fxEchoWet
+          : bp.echoOutWetGain ?? 0;
+      const effectiveHpfHz =
+        dj?.fxFilterSweep === false
+          ? 20
+          : bp.outgoingHighPassHz ?? 180;
       const mappedPlan: AutoMixPlan = {
         id: `savedmix_${sm.project.id}_${Date.now()}`,
-        strategy: bp.strategy === 'echo-out' ? 'short-echo' : bp.strategy === 'filter-sweep' ? 'phrase-cut' : 'bass-swap',
+        strategy: bp.strategy === 'echo-out' || effectiveEchoWet > 0.12 ? 'short-echo' : bp.strategy === 'filter-sweep' ? 'phrase-cut' : 'bass-swap',
         triggerAtOutgoingSec: positionSec,
-        handoffOutgoingSec: positionSec + fadeSec * 0.5,
+        handoffOutgoingSec: positionSec + fadeSec * 0.55,
         outgoingEndSec: positionSec + fadeSec,
         incomingEntrySec: Math.max(0, bp.buildupStartSec),
         durationSec: fadeSec,
-        handoffProgressRatio: 0.5,
-        tempoRatio: bp.tempoRatio || 1.0,
+        handoffProgressRatio: 0.55,
+        tempoRatio: effectiveTempoRatio,
         preservePitch: bp.preservePitch !== false,
         gainCompensationDb: bp.gainCompensationDb || 0,
         curveShape: 'dj_s_curve',
-        outgoingBassCutDb: bp.outgoingBassCutDb ?? -12,
+        outgoingBassCutDb: dj?.eqA?.lowDb ? Math.min(bp.outgoingBassCutDb ?? -12, dj.eqA.lowDb) : bp.outgoingBassCutDb ?? -12,
         incomingBassStartDb: bp.incomingBassStartDb ?? -12,
-        outgoingHighPassHz: bp.outgoingHighPassHz ?? 180,
-        echoOutWetGain: bp.echoOutWetGain ?? 0,
+        outgoingHighPassHz: effectiveHpfHz,
+        echoOutWetGain: effectiveEchoWet,
         echoDelayMs: 375,
         bpmA: bp.bpmA,
         bpmB: bp.bpmB,

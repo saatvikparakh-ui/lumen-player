@@ -45,6 +45,13 @@ export interface HotCuePoint {
   color: string;
 }
 
+export interface DeckLoopRegion {
+  active: boolean;
+  startSec: number;
+  endSec: number;
+  bars: number;
+}
+
 export interface DjControlState {
   crossfader: number; // 0 (Full A) .. 0.5 (Center) .. 1 (Full B)
   syncEnabled: boolean;
@@ -55,6 +62,7 @@ export interface DjControlState {
   eqB: DeckEqState;
   loopEnabled: boolean;
   loopBars: 1 | 2 | 4 | 8;
+  loopDeckA: DeckLoopRegion | null;
   fxEchoWet: number; // 0..0.5
   fxFilterSweep: boolean;
   hotCuesA: HotCuePoint[];
@@ -131,6 +139,7 @@ export const DEFAULT_DJ_CONTROLS: DjControlState = {
   eqB: { ...DEFAULT_DECK_EQ },
   loopEnabled: false,
   loopBars: 4,
+  loopDeckA: null,
   fxEchoWet: 0,
   fxFilterSweep: true,
   hotCuesA: [],

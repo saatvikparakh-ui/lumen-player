@@ -3138,36 +3138,35 @@ export class AudioEngine {
     // PATH B: WEB AUDIO HTML5 DUAL-DECK FALLBACK (Data Saver / Uncached Streams)
     // =========================================================================
 
-    try {
-      incomingAudio.currentTime = Math.max(0, plan.incomingEntrySec || 0);
-    } catch {
-      // Wait for metadata before seeking
+    // Only seek if not already pre-warmed near target entry cue (prevents 0.5s re-buffer hitch!)
+    const targetEntrySec = Math.max(0, plan.incomingEntrySec || 0);
+    if (Math.abs((incomingAudio.currentTime || 0) - targetEntrySec) > 0.45) {
+      try {
+        incomingAudio.currentTime = targetEntrySec;
+      } catch {
+        // Wait for metadata before seeking
+      }
     }
 
-    // Wait briefly until incoming deck buffers enough audio to start seamlessly
-    await new Promise<void>((resolve) => {
-      if (incomingAudio.readyState >= 3) {
-        if (plan.incomingEntrySec > 0 && Math.abs(incomingAudio.currentTime - plan.incomingEntrySec) > 0.5) {
-          try { incomingAudio.currentTime = plan.incomingEntrySec; } catch (_) {}
-        }
-        resolve();
-        return;
-      }
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        incomingAudio.removeEventListener('canplay', done);
-        incomingAudio.removeEventListener('loadeddata', done);
-        if (plan.incomingEntrySec > 0 && Math.abs(incomingAudio.currentTime - plan.incomingEntrySec) > 0.5) {
-          try { incomingAudio.currentTime = plan.incomingEntrySec; } catch (_) {}
-        }
-        resolve();
-      };
-      incomingAudio.addEventListener('canplay', done);
-      incomingAudio.addEventListener('loadeddata', done);
-      setTimeout(done, 2200);
-    });
+    // Wait briefly ONLY if incoming deck isn't already buffered & ready
+    if (incomingAudio.readyState < 3) {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          incomingAudio.removeEventListener('canplay', done);
+          incomingAudio.removeEventListener('loadeddata', done);
+          if (targetEntrySec > 0 && Math.abs((incomingAudio.currentTime || 0) - targetEntrySec) > 0.5) {
+            try { incomingAudio.currentTime = targetEntrySec; } catch (_) {}
+          }
+          resolve();
+        };
+        incomingAudio.addEventListener('canplay', done);
+        incomingAudio.addEventListener('loadeddata', done);
+        setTimeout(done, 1800);
+      });
+    }
 
     if (gen !== this.playGenerationId) {
       onCancelOrError('Superseded by newer track action');

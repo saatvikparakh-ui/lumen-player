@@ -531,13 +531,23 @@ export const MixStudioView: React.FC<Props> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (engineSnap.status === 'playing_deck_a') MixStudioAudioEngine.stop();
-                else void MixStudioAudioEngine.playSingleDeckAt('A', deckA, Math.max(0, (plan?.exitCueSec || 30) - 8));
+                void MixStudioAudioEngine.toggleLiveDeck(
+                  'A',
+                  deckA,
+                  engineSnap.deckAPlaying ? undefined : Math.max(0, resolvedExitSec - 6),
+                  analysisA?.bpm,
+                  analysisB?.bpm,
+                  analysisA?.beats
+                );
               }}
-              aria-label="Play Deck A"
-              className="w-9 h-9 rounded-full bg-cyan-400/20 border border-cyan-400/40 text-cyan-200 flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Play or Pause Deck A Live"
+              className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                engineSnap.deckAPlaying
+                  ? 'bg-cyan-400 text-black border-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.65)]'
+                  : 'bg-cyan-400/20 border-cyan-400/40 text-cyan-200 hover:bg-cyan-400/30'
+              }`}
             >
-              {engineSnap.status === 'playing_deck_a' ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+              {engineSnap.deckAPlaying ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
             </button>
           )}
         </div>
@@ -580,13 +590,23 @@ export const MixStudioView: React.FC<Props> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (engineSnap.status === 'playing_deck_b') MixStudioAudioEngine.stop();
-                else void MixStudioAudioEngine.playSingleDeckAt('B', deckB, plan?.resolvedLandingCueSec ?? landingCueSec);
+                void MixStudioAudioEngine.toggleLiveDeck(
+                  'B',
+                  deckB,
+                  engineSnap.deckBPlaying ? undefined : Math.max(0, plan?.buildupStartSec ?? landingCueSec),
+                  analysisA?.bpm,
+                  analysisB?.bpm,
+                  analysisB?.beats
+                );
               }}
-              aria-label="Audition Deck B Landing Cue"
-              className="w-9 h-9 rounded-full bg-pink-400/20 border border-pink-400/40 text-pink-200 flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Play or Pause Deck B Live"
+              className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all ${
+                engineSnap.deckBPlaying
+                  ? 'bg-pink-400 text-black border-pink-300 shadow-[0_0_16px_rgba(236,72,153,0.65)]'
+                  : 'bg-pink-400/20 border-pink-400/40 text-pink-200 hover:bg-pink-400/30'
+              }`}
             >
-              {engineSnap.status === 'playing_deck_b' ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+              {engineSnap.deckBPlaying ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
             </button>
           )}
         </div>
@@ -681,6 +701,29 @@ export const MixStudioView: React.FC<Props> = ({
               />
             );
           })}
+
+          {/* Active DJ Loop Region Highlight on Deck A */}
+          {djControls.loopDeckA?.active && (
+            <div
+              className="absolute top-0 bottom-0 bg-amber-400/25 border-x-2 border-amber-400/90 pointer-events-none z-10"
+              style={{
+                left: `${Math.max(0, Math.min(100, (djControls.loopDeckA.startSec / deckADuration) * 100))}%`,
+                width: `${Math.max(1.5, ((djControls.loopDeckA.endSec - djControls.loopDeckA.startSec) / deckADuration) * 100)}%`
+              }}
+            >
+              <div className="absolute bottom-0.5 left-1 px-1 rounded bg-amber-400 text-[8px] font-black text-black">
+                LOOP
+              </div>
+            </div>
+          )}
+
+          {/* Live Moving Playhead A */}
+          {engineSnap.deckAPlaying && engineSnap.deckATimeSec > 0 && (
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)] pointer-events-none z-20"
+              style={{ left: `${Math.max(0, Math.min(100, (engineSnap.deckATimeSec / deckADuration) * 100))}%` }}
+            />
+          )}
 
           {/* Exact Transition Start Pin on Deck A */}
           <div
@@ -778,6 +821,14 @@ export const MixStudioView: React.FC<Props> = ({
               />
             );
           })}
+
+          {/* Live Moving Playhead B */}
+          {engineSnap.deckBPlaying && engineSnap.deckBTimeSec > 0 && (
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)] pointer-events-none z-20"
+              style={{ left: `${Math.max(0, Math.min(100, (engineSnap.deckBTimeSec / deckBDuration) * 100))}%` }}
+            />
+          )}
 
           {/* Exact Landing Cue Pin */}
           <div
@@ -1119,39 +1170,121 @@ export const MixStudioView: React.FC<Props> = ({
             </div>
           )}
 
-          {/* LOOP PANEL */}
+          {/* LOOP PANEL: Real Beat-Locked Section Repeat & Blend */}
           {activeDjTool === 'loop' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">Quantized Buildup Loop Extension</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-xs font-bold text-white">Deck A Section Loop (Repeat &amp; Blend)</div>
+                  <div className="text-[10.5px] text-white/55">
+                    {djControls.loopDeckA?.active
+                      ? `Repeating ${fmtTime(djControls.loopDeckA.startSec)} → ${fmtTime(djControls.loopDeckA.endSec)} (${djControls.loopDeckA.bars} bar${djControls.loopDeckA.bars > 1 ? 's' : ''}) seamlessly`
+                      : 'Repeats a timestamp region on Deck A continuously while you blend Deck B in'}
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={() => handleUpdateDj({ loopEnabled: !djControls.loopEnabled })}
-                  className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
-                    djControls.loopEnabled ? 'bg-lumen-cyan text-black' : 'bg-white/10 text-white/70'
+                  onClick={() => {
+                    if (djControls.loopDeckA?.active) {
+                      handleUpdateDj({ loopEnabled: false, loopDeckA: null });
+                    } else {
+                      const bpm = analysisA?.bpm || 120;
+                      const barSec = (60 / bpm) * 4;
+                      const anchor = engineSnap.deckAPlaying && engineSnap.deckATimeSec > 1 ? engineSnap.deckATimeSec : resolvedExitSec;
+                      const len = Math.max(1.5, Math.min(24, barSec * djControls.loopBars));
+                      const endSec = Math.min(deckADuration - 0.5, anchor + len);
+                      handleUpdateDj({
+                        loopEnabled: true,
+                        loopDeckA: { active: true, startSec: Number(anchor.toFixed(2)), endSec: Number(endSec.toFixed(2)), bars: djControls.loopBars }
+                      });
+                    }
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all ${
+                    djControls.loopDeckA?.active
+                      ? 'bg-amber-400 text-black shadow-[0_0_12px_rgba(251,191,36,0.5)]'
+                      : 'bg-white/10 hover:bg-white/20 text-white/80'
                   }`}
                 >
-                  {djControls.loopEnabled ? 'Enabled' : 'Disabled'}
+                  {djControls.loopDeckA?.active ? 'Exit Loop' : 'Activate Loop'}
                 </button>
               </div>
-              <div className="flex gap-2">
+
+              {/* 1 / 2 / 4 / 8 Bar Auto-Loop Buttons */}
+              <div className="grid grid-cols-4 gap-2">
                 {([1, 2, 4, 8] as const).map((bars) => (
                   <button
                     key={bars}
                     type="button"
                     onClick={() => {
-                      handleUpdateDj({ loopBars: bars, loopEnabled: true });
+                      const bpm = analysisA?.bpm || 120;
+                      const barSec = (60 / bpm) * 4;
+                      const anchor =
+                        djControls.loopDeckA?.startSec ??
+                        (engineSnap.deckAPlaying && engineSnap.deckATimeSec > 1 ? engineSnap.deckATimeSec : resolvedExitSec);
+                      const len = Math.max(1.2, Math.min(28, barSec * bars));
+                      const endSec = Math.min(deckADuration - 0.5, anchor + len);
+                      handleUpdateDj({
+                        loopBars: bars,
+                        loopEnabled: true,
+                        loopDeckA: { active: true, startSec: Number(anchor.toFixed(2)), endSec: Number(endSec.toFixed(2)), bars }
+                      });
                       setCustomBuildupBars(bars);
                     }}
-                    className={`flex-1 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
-                      djControls.loopBars === bars
-                        ? 'bg-pink-500/20 border-pink-400 text-pink-200'
-                        : 'bg-white/5 border-white/10 text-white/65'
+                    className={`py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                      djControls.loopDeckA?.active && djControls.loopBars === bars
+                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                        : 'bg-white/5 border-white/10 text-white/65 hover:text-white'
                     }`}
                   >
                     {bars} Bar{bars > 1 ? 's' : ''}
                   </button>
                 ))}
+              </div>
+
+              {/* Manual Loop In / Loop Out Timestamp Markers */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nowA = engineSnap.deckAPlaying && engineSnap.deckATimeSec > 0 ? engineSnap.deckATimeSec : resolvedExitSec;
+                    const bpm = analysisA?.bpm || 120;
+                    const defaultLen = Math.max(2, (60 / bpm) * 4 * djControls.loopBars);
+                    const nextEnd = Math.min(deckADuration - 0.5, nowA + defaultLen);
+                    handleUpdateDj({
+                      loopEnabled: true,
+                      loopDeckA: {
+                        active: true,
+                        startSec: Number(nowA.toFixed(2)),
+                        endSec: Number(Math.max(nowA + 1.2, djControls.loopDeckA?.endSec && djControls.loopDeckA.endSec > nowA + 1 ? djControls.loopDeckA.endSec : nextEnd).toFixed(2)),
+                        bars: djControls.loopBars
+                      }
+                    });
+                    showToast(`Loop IN set at ${fmtTime(nowA)}`);
+                  }}
+                  className="py-2 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-xs font-bold text-cyan-200 cursor-pointer"
+                >
+                  Set Loop IN ({fmtTime(djControls.loopDeckA?.startSec ?? resolvedExitSec)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const start = djControls.loopDeckA?.startSec ?? resolvedExitSec;
+                    const nowA = engineSnap.deckAPlaying && engineSnap.deckATimeSec > start + 0.8 ? engineSnap.deckATimeSec : Math.min(deckADuration - 0.5, start + 6);
+                    handleUpdateDj({
+                      loopEnabled: true,
+                      loopDeckA: {
+                        active: true,
+                        startSec: Number(start.toFixed(2)),
+                        endSec: Number(Math.max(start + 1.0, nowA).toFixed(2)),
+                        bars: djControls.loopBars
+                      }
+                    });
+                    showToast(`Loop OUT set at ${fmtTime(nowA)}`);
+                  }}
+                  className="py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-bold text-amber-200 cursor-pointer"
+                >
+                  Set Loop OUT ({fmtTime(djControls.loopDeckA?.endSec ?? Math.min(deckADuration - 0.5, resolvedExitSec + 6))})
+                </button>
               </div>
             </div>
           )}

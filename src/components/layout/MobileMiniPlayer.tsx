@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Pause, SkipForward, Star, X, Check } from 'lucide-react';
+import { Play, Pause, SkipForward, Star, X, Check, Share2 } from 'lucide-react';
 import { Track } from '../../types/music';
 import { AudioEngine } from '../../services/audioEngine';
 import { CoverImage } from '../common/CoverImage';
@@ -16,6 +16,7 @@ interface Props {
   onTogglePlay: () => void;
   onOpenPlayer: () => void;
   onSelectArtist?: (artist: string) => void;
+  onShareTrack?: (track: Track) => void;
   dominantColor: string;
   isNavVisible?: boolean;
 }
@@ -26,6 +27,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
   onTogglePlay,
   onOpenPlayer,
   onSelectArtist,
+  onShareTrack,
   dominantColor,
   isNavVisible = true
 }) => {
@@ -405,6 +407,24 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             <Star className={`w-3.5 h-3.5 ${currentSongRating !== null ? 'fill-amber-400 text-amber-400' : 'text-white/60'}`} />
             <span>{currentSongRating !== null ? currentSongRating : 'Rate'}</span>
           </button>
+
+          {/* Share Song with Friends Button */}
+          {onShareTrack && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                WatchSoundService.playTick(1.1);
+                onShareTrack(currentTrack);
+              }}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-white/75 hover:text-lumen-cyan active:scale-90 transition-all cursor-pointer bg-white/[0.06] hover:bg-white/[0.12] border border-white/10"
+              title="Share with Friends"
+              aria-label="Share with Friends"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {/* Dedicated Lumen AutoMix Mix Next Button directly beside Rate */}
           <MixNextButton dominantColor={dominantColor} compact hideInlineTooltip />

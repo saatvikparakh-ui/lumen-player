@@ -10,6 +10,7 @@ import {
   Disc3,
   ListMusic,
   Heart,
+  Share2,
   PictureInPicture2
 } from 'lucide-react';
 import { Track } from '../../types/music';
@@ -28,6 +29,7 @@ interface Props {
   onToggleStage: () => void;
   dominantColor: string;
   onOpenQueue?: () => void;
+  onShareTrack?: (track: Track) => void;
   onTogglePip?: () => void;
 }
 
@@ -46,6 +48,7 @@ export const BottomTransportDock: React.FC<Props> = ({
   onToggleStage,
   dominantColor,
   onOpenQueue,
+  onShareTrack,
   onTogglePip
 }) => {
   const { isPhone } = useDeviceMode();
@@ -258,6 +261,17 @@ export const BottomTransportDock: React.FC<Props> = ({
           </div>
 
           <div className="w-[1px] h-4 bg-white/20 mx-1" />
+
+          {currentTrack && onShareTrack && (
+            <button
+              type="button"
+              onClick={() => onShareTrack(currentTrack)}
+              className="p-1.5 rounded-full text-white/70 hover:text-lumen-cyan hover:bg-white/10 transition-all cursor-pointer"
+              title="Share Song with Friends"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          )}
 
           <button
             onClick={onToggleStage}

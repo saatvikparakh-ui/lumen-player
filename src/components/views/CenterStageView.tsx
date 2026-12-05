@@ -13,6 +13,7 @@ import {
   Heart,
   ListMusic,
   FolderPlus,
+  Share2,
   ChevronDown
 } from 'lucide-react';
 import { LyricLine } from '../../types/music';
@@ -54,6 +55,7 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
   onPrevTrack,
   onOpenQueue,
   onOpenAddToPlaylist,
+  onShareTrack,
   onCollapse
 }) => {
   const [currentTime, setCurrentTime] = useState(0);
@@ -567,6 +569,23 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
                       title="Add to Playlist"
                     >
                       <FolderPlus className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+
+                {currentTrack && onShareTrack && (
+                  <>
+                    <div className="w-[1px] h-4 bg-white/10" />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onShareTrack(currentTrack);
+                      }}
+                      className="p-2.5 rounded-full hover:bg-white/10 text-white/75 hover:text-lumen-cyan transition-all active:scale-90 cursor-pointer"
+                      title="Share Song with Friends"
+                    >
+                      <Share2 className="w-4 h-4" />
                     </button>
                   </>
                 )}

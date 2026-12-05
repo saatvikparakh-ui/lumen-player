@@ -27,6 +27,7 @@ import {
   ArrowDown,
   Copy,
   Heart,
+  Share2,
   ListMusic,
   FolderPlus,
   FolderDown,
@@ -109,6 +110,7 @@ interface Props {
   onSelectArtist: (artist: string) => void;
   onOpenQueue?: () => void;
   onOpenAddToPlaylist?: (track: Track) => void;
+  onShareTrack?: (track: Track) => void;
   tasteTracks?: Track[];
   onOpenTvBeam?: () => void;
   onModalChange?: (isOpen: boolean) => void;
@@ -173,6 +175,7 @@ export const PlaylistView: React.FC<Props> = ({
   onSelectArtist,
   onOpenQueue,
   onOpenAddToPlaylist,
+  onShareTrack,
   tasteTracks = [],
   onOpenTvBeam,
   onModalChange,
@@ -4303,18 +4306,33 @@ export const PlaylistView: React.FC<Props> = ({
                         <Heart className={`w-4 h-4 ${isLiked ? 'text-rose-500 fill-rose-500' : 'text-white/60'}`} />
                       </button>
 
-                      <button
-                        onClick={() => {
-                          const next = AudioEngine.toggleShuffle();
-                          setIsShuffle(next);
-                        }}
-                        className={`p-2 rounded-full transition-all active:scale-90 cursor-pointer ${
-                          isShuffle ? 'text-lumen-cyan bg-white/10' : 'text-white/40 hover:text-white'
-                        }`}
-                        title="Shuffle"
-                      >
-                        <Shuffle className="w-4 h-4" />
-                      </button>
+                      {onShareTrack && currentTrack ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            WatchSoundService.playTick(1.1);
+                            onShareTrack(currentTrack);
+                          }}
+                          className="p-2 rounded-full transition-all active:scale-90 cursor-pointer text-white/60 hover:text-lumen-cyan hover:bg-white/10"
+                          title="Share Song with Friends"
+                          aria-label="Share Song with Friends"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            const next = AudioEngine.toggleShuffle();
+                            setIsShuffle(next);
+                          }}
+                          className={`p-2 rounded-full transition-all active:scale-90 cursor-pointer ${
+                            isShuffle ? 'text-lumen-cyan bg-white/10' : 'text-white/40 hover:text-white'
+                          }`}
+                          title="Shuffle"
+                        >
+                          <Shuffle className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
 
                     {/* Center: Prev, Play/Pause, Next */}
