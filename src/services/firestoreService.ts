@@ -1107,6 +1107,21 @@ class FirestoreServiceClass {
 
       const safeDuration = Number.isFinite(Number(track.duration)) ? Number(track.duration) : 0;
 
+      const cleanSharedSong = {
+        id: String(track.id || `tr_${Date.now()}`),
+        title: String(track.title || 'Unknown Title'),
+        artist: String(track.artist || 'Unknown Artist'),
+        album: track.album ? String(track.album) : '',
+        duration: safeDuration,
+        artworkUrl: track.artworkUrl ? String(track.artworkUrl) : null,
+        hasArtwork: Boolean(track.artworkUrl),
+        isStream: true,
+        ...(track.videoId ? { videoId: String(track.videoId) } : {}),
+        ...(track.source ? { source: String(track.source) } : {}),
+        ...((track as any).isrc ? { isrc: String((track as any).isrc) } : {}),
+        ...((track as any).mixShareCode ? { mixShareCode: String((track as any).mixShareCode) } : {})
+      };
+
       const payload = {
         id: shareId,
         senderId: fromUser.uid,
@@ -1114,14 +1129,7 @@ class FirestoreServiceClass {
         senderDisplayName: fromUser.displayName || `@${senderHandle}`,
         recipientId: targetUid || cleanUsername,
         recipientUsername: cleanUsername || (targetUid.startsWith('@') ? targetUid.replace(/^@/, '') : null),
-        song: {
-          id: String(track.id || `tr_${Date.now()}`),
-          title: String(track.title || 'Unknown Title'),
-          artist: String(track.artist || 'Unknown Artist'),
-          album: track.album ? String(track.album) : null,
-          duration: safeDuration,
-          artworkUrl: track.artworkUrl ? String(track.artworkUrl) : null
-        },
+        song: cleanSharedSong,
         message: message?.trim() ? String(message.trim()) : null,
         read: false,
         createdAt: Date.now()

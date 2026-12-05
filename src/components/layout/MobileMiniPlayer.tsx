@@ -385,7 +385,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
           className="flex items-center gap-1 flex-shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Mobile Dedicated Song Rating Trigger Button */}
+          {/* Mobile Compact Song Rating Trigger (Star icon only when unrated so full song title fits!) */}
           <button
             type="button"
             onClick={(e) => {
@@ -397,15 +397,16 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             onTouchEnd={(e) => {
               e.stopPropagation();
             }}
-            className={`px-2 py-1 rounded-full text-[11px] font-mono flex items-center gap-1 border transition-all active:scale-95 cursor-pointer min-h-[28px] ${
+            className={`rounded-full text-[10.5px] font-mono flex items-center justify-center gap-0.5 border transition-all active:scale-95 cursor-pointer ${
               currentSongRating !== null
-                ? 'bg-amber-500/20 text-amber-300 border-amber-400/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
-                : 'bg-white/10 text-white/70 border-white/15 hover:bg-white/15'
+                ? 'px-2 h-8 bg-amber-500/20 text-amber-300 border-amber-400/40 shadow-[0_0_10px_rgba(245,158,11,0.25)]'
+                : 'w-8 h-8 bg-white/[0.06] text-white/70 border-white/10 hover:bg-white/[0.12]'
             }`}
             title={currentSongRating !== null ? `Rated ${currentSongRating} ★` : 'Rate Song'}
+            aria-label="Rate Song"
           >
-            <Star className={`w-3.5 h-3.5 ${currentSongRating !== null ? 'fill-amber-400 text-amber-400' : 'text-white/60'}`} />
-            <span>{currentSongRating !== null ? currentSongRating : 'Rate'}</span>
+            <Star className={`w-3.5 h-3.5 ${currentSongRating !== null ? 'fill-amber-400 text-amber-400' : 'text-white/70'}`} />
+            {currentSongRating !== null && <span>{currentSongRating}</span>}
           </button>
 
           {/* Share Song with Friends Button */}

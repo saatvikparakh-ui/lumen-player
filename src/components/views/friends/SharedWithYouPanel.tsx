@@ -4,6 +4,8 @@ import { Track, CustomPlaylist } from '../../../types/music';
 import { SharedMediaItem, FriendProfileData } from './friendsTypes';
 import { CoverImage } from '../../common/CoverImage';
 import { InitialAvatar } from '../../common/InitialAvatar';
+import { MixProjectStore } from '../../../services/mixstudio/mixProjectStore';
+import { LumenAutoMixService } from '../../../services/automix/lumenAutoMixService';
 
 interface Props {
   shares: SharedMediaItem[];
@@ -118,6 +120,35 @@ export const SharedWithYouPanel: React.FC<Props> = ({
         const artwork = isSong ? item.song!.artworkUrl : isPlaylist ? item.playlist!.coverUrl : null;
         const initial = (item.senderDisplayName || item.senderUsername || 'U').charAt(0).toUpperCase();
 
+        const handlePlaySharedItem = () => {
+          if (isSong && item.song) {
+            // If this share contains a Lumen Mix Recipe code, import & play the full combined mix!
+            const rawMsg = String(item.message || '');
+            const codeMatch = rawMsg.match(/Code:\s*([A-Za-z0-9_-]{12,})/);
+            const mixCode = (item.song as any).mixShareCode || codeMatch?.[1];
+            if (mixCode) {
+              const decoded = MixProjectStore.decodeSharePayload(mixCode);
+              if (decoded) {
+                const saved = MixProjectStore.saveProject({ ...decoded, id: undefined });
+                void LumenAutoMixService.playSavedMixProject(saved);
+                return;
+              }
+            }
+            // Ensure shared track always has isStream: true and fresh stream resolution (strip stale URLs)
+            const rawUrl = String((item.song as any).streamUrl || '');
+            const isStaleOrLocal = !rawUrl || rawUrl.startsWith('blob:') || rawUrl.startsWith('file://') || rawUrl.includes('127.0.0.1');
+            const playableTrack: Track = {
+              ...item.song,
+              isStream: true,
+              path: item.song.path || `stream://${item.song.id}`,
+              streamUrl: isStaleOrLocal ? '' : rawUrl
+            };
+            onPlaySong(playableTrack);
+          } else if (isPlaylist && item.playlist) {
+            onPlayPlaylist(item.playlist);
+          }
+        };
+
         return (
           <div
             key={item.id}
@@ -180,10 +211,7 @@ export const SharedWithYouPanel: React.FC<Props> = ({
               {/* Media Artwork */}
               <div 
                 className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-black/60 border border-white/15 flex-shrink-0 relative group/art cursor-pointer shadow-md"
-                onClick={() => {
-                  if (isSong) onPlaySong(item.song!);
-                  if (isPlaylist) onPlayPlaylist(item.playlist!);
-                }}
+                onClick={handlePlaySharedItem}
               >
                 <CoverImage
                   src={artwork || null}
@@ -267,10 +295,7 @@ export const SharedWithYouPanel: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isSong) onPlaySong(item.song!);
-                    if (isPlaylist) onPlayPlaylist(item.playlist!);
-                  }}
+                  onClick={handlePlaySharedItem}
                   className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 transition-all flex items-center justify-center shadow-lg cursor-pointer"
                   title="Play"
                 >

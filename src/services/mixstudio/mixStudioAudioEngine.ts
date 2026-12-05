@@ -431,6 +431,7 @@ class MixStudioAudioEngineClass {
 
   private ensureLiveMonitorLoop(): void {
     if (this.rafId !== null) return;
+    let lastUiEmitMs = 0;
     const tick = () => {
       const aPlaying = Boolean(this.deckA && !this.deckA.el.paused && !this.deckA.el.ended);
       const bPlaying = Boolean(this.deckB && !this.deckB.el.paused && !this.deckB.el.ended);
@@ -448,15 +449,20 @@ class MixStudioAudioEngineClass {
         this.deckA.el.currentTime = loopA.startSec;
       }
 
-      this.setState({
-        deckATimeSec: this.deckA?.el.currentTime || 0,
-        deckBTimeSec: this.deckB?.el.currentTime || 0,
-        deckADurationSec: this.deckA?.el.duration || 0,
-        deckBDurationSec: this.deckB?.el.duration || 0,
-        deckAPlaying: aPlaying,
-        deckBPlaying: bPlaying,
-        status: aPlaying && bPlaying ? 'live_dj' : aPlaying ? 'playing_deck_a' : bPlaying ? 'playing_deck_b' : 'idle'
-      });
+      // Throttle React UI emits to ~8 FPS (every 120ms) so Android WebView never hits ANR!
+      const nowMs = performance.now();
+      if (nowMs - lastUiEmitMs >= 120 || (!aPlaying && !bPlaying)) {
+        lastUiEmitMs = nowMs;
+        this.setState({
+          deckATimeSec: this.deckA?.el.currentTime || 0,
+          deckBTimeSec: this.deckB?.el.currentTime || 0,
+          deckADurationSec: this.deckA?.el.duration || 0,
+          deckBDurationSec: this.deckB?.el.duration || 0,
+          deckAPlaying: aPlaying,
+          deckBPlaying: bPlaying,
+          status: aPlaying && bPlaying ? 'live_dj' : aPlaying ? 'playing_deck_a' : bPlaying ? 'playing_deck_b' : 'idle'
+        });
+      }
 
       if (aPlaying || bPlaying) {
         this.rafId = requestAnimationFrame(tick);
@@ -726,6 +732,7 @@ class MixStudioAudioEngineClass {
       }, Math.round(leadInSec * 1000));
       this.activeTimerIds.push(enterTimer);
 
+      let lastMixUiEmitMs = 0;
       const tick = () => {
         if (this.state.status !== 'previewing' && this.state.status !== 'mixing') return;
         // Honor active Deck A section loop during Preview / Build & Mix too!
@@ -739,19 +746,23 @@ class MixStudioAudioEngineClass {
         ) {
           dA.el.currentTime = loopA.startSec;
         }
-        const elapsed = (performance.now() - startedWallMs) / 1000;
-        const pct = isPreview
-          ? Math.min(1, elapsed / Math.max(1, totalRunSec))
-          : Math.min(1, elapsed / Math.max(1, leadInSec + buildupSec));
-        this.setState({
-          progress: pct,
-          deckATimeSec: dA.el.currentTime || 0,
-          deckBTimeSec: dB.el.currentTime || 0,
-          deckADurationSec: dA.el.duration || deckATrack.duration || 0,
-          deckBDurationSec: dB.el.duration || deckBTrack.duration || 0,
-          deckAPlaying: !dA.el.paused && !dA.el.ended,
-          deckBPlaying: !dB.el.paused && !dB.el.ended
-        });
+        const nowMs = performance.now();
+        if (nowMs - lastMixUiEmitMs >= 120) {
+          lastMixUiEmitMs = nowMs;
+          const elapsed = (nowMs - startedWallMs) / 1000;
+          const pct = isPreview
+            ? Math.min(1, elapsed / Math.max(1, totalRunSec))
+            : Math.min(1, elapsed / Math.max(1, leadInSec + buildupSec));
+          this.setState({
+            progress: pct,
+            deckATimeSec: dA.el.currentTime || 0,
+            deckBTimeSec: dB.el.currentTime || 0,
+            deckADurationSec: dA.el.duration || deckATrack.duration || 0,
+            deckBDurationSec: dB.el.duration || deckBTrack.duration || 0,
+            deckAPlaying: !dA.el.paused && !dA.el.ended,
+            deckBPlaying: !dB.el.paused && !dB.el.ended
+          });
+        }
         this.rafId = requestAnimationFrame(tick);
       };
       this.rafId = requestAnimationFrame(tick);

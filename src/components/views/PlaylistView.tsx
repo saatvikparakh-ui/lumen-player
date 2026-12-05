@@ -1323,20 +1323,12 @@ export const PlaylistView: React.FC<Props> = ({
                               setIsEditingTitle(false);
                               setMobileSubView('detail');
                             }}
-                            className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-4 bg-gradient-to-br from-white/[0.15] via-white/[0.06] to-white/[0.02] flex items-center justify-between gap-3.5 cursor-pointer active:scale-[0.985] transition-transform"
+                            className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-4 bg-black/35 border border-white/[0.08] flex items-center justify-between gap-3.5 cursor-pointer active:scale-[0.985] transition-transform"
                             style={{
                               boxShadow:
-                                '0 20px 40px -12px rgba(0,0,0,0.62), inset 0 1px 1px rgba(255,255,255,0.28), inset 0 -1px 1.5px rgba(255,255,255,0.06)'
+                                '0 22px 44px -10px rgba(0,0,0,0.92), 0 8px 18px -6px rgba(0,0,0,0.75), inset 0 -2px 6px rgba(0,0,0,0.45)'
                             }}
                           >
-                            {/* Apple Liquid Glass Specular Sheen */}
-                            <div
-                              className="pointer-events-none absolute inset-x-0 top-0 h-14 rounded-t-[28px]"
-                              style={{
-                                background:
-                                  'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.02) 60%, transparent 100%)'
-                              }}
-                            />
                             <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
                               <div>
                                 <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/28 text-[9.5px] font-bold tracking-[0.12em] uppercase text-white/85 mb-2">
@@ -1398,13 +1390,6 @@ export const PlaylistView: React.FC<Props> = ({
                                 dominantColor={featPl.coverColor || playAllColor}
                                 className="w-full h-full object-cover"
                               />
-                              <div
-                                className="pointer-events-none absolute inset-0 rounded-[24px]"
-                                style={{
-                                  background:
-                                    'linear-gradient(135deg, rgba(255,255,255,0.2) 0%, transparent 42%, rgba(0,0,0,0.24) 100%)'
-                                }}
-                              />
                             </div>
                           </div>
                         );
@@ -1413,10 +1398,10 @@ export const PlaylistView: React.FC<Props> = ({
                       {/* Slides 1..N: Swipeable Easter Egg — Top-Played Songs (borderless Apple Liquid Glass) */}
                       {hubTopPlayedTracks.length > 0 && (
                         <div
-                          className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-3.5 bg-gradient-to-br from-white/[0.14] via-white/[0.06] to-white/[0.02] flex items-center justify-around gap-2.5"
+                          className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-3.5 bg-black/35 border border-white/[0.08] flex items-center justify-around gap-2.5"
                           style={{
                             boxShadow:
-                              '0 20px 40px -12px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.26), inset 0 -1px 1.5px rgba(255,255,255,0.06)'
+                              '0 22px 44px -10px rgba(0,0,0,0.9), inset 0 -2px 6px rgba(0,0,0,0.45)'
                           }}
                         >
                           <div
@@ -1469,10 +1454,10 @@ export const PlaylistView: React.FC<Props> = ({
 
                       {hubTopPlayedTracks.length > 3 && (
                         <div
-                          className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-3.5 bg-gradient-to-br from-white/[0.14] via-white/[0.06] to-white/[0.02] flex items-center justify-around gap-2.5"
+                          className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-3.5 bg-black/35 border border-white/[0.08] flex items-center justify-around gap-2.5"
                           style={{
                             boxShadow:
-                              '0 20px 40px -12px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.26), inset 0 -1px 1.5px rgba(255,255,255,0.06)'
+                              '0 22px 44px -10px rgba(0,0,0,0.9), inset 0 -2px 6px rgba(0,0,0,0.45)'
                           }}
                         >
                           {hubTopPlayedTracks.slice(3, 6).map((tr, tIdx) => (
@@ -1595,15 +1580,9 @@ export const PlaylistView: React.FC<Props> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-x-3 gap-y-5">
+                  <div className="grid grid-cols-3 gap-x-2.5 gap-y-4">
                     {filteredLibraryPlaylists.map((pl) => {
                       const isPinned = pinnedPlaylistIds.includes(pl.id);
-                      const isPlayingThis = Boolean(
-                        currentTrack &&
-                          pl.tracks.some(
-                            t => t.id === currentTrack.id || (t.title === currentTrack.title && t.artist === currentTrack.artist)
-                          )
-                      );
 
                       return (
                         <div
@@ -1615,30 +1594,23 @@ export const PlaylistView: React.FC<Props> = ({
                             setIsEditingTitle(false);
                             setMobileSubView('detail');
                           }}
-                          className="group flex flex-col text-left active:scale-[0.96] transition-transform min-w-0 cursor-pointer"
+                          className="group flex flex-col items-center text-center active:scale-[0.96] transition-transform min-w-0 cursor-pointer"
                         >
-                          {/* Compact Floating Curved 3D Cover (No Bulky Outer Box!) */}
+                          {/* Compact Floating 3D Cover (Smaller, No Whitish Glare) */}
                           <div
-                            className="relative aspect-square w-full rounded-[16px] overflow-hidden shrink-0"
+                            className="relative w-[84px] h-[84px] rounded-[16px] overflow-hidden shrink-0 border border-white/[0.08]"
                             style={{
                               transform: 'perspective(620px) rotateX(3deg)',
-                              boxShadow: '0 10px 22px -6px rgba(0,0,0,0.72), inset 0 1px 0.75px rgba(255,255,255,0.2)'
+                              boxShadow: '0 12px 22px -6px rgba(0,0,0,0.85)'
                             }}
                           >
                             <PlaylistArtwork
                               coverUrl={pl.coverUrl}
                               name={pl.name}
                               tracks={pl.tracks}
-                              size={240}
+                              size={200}
                               dominantColor={pl.coverColor || playAllColor}
                               className="w-full h-full object-cover"
-                            />
-                            <div
-                              className="pointer-events-none absolute inset-0 rounded-[16px]"
-                              style={{
-                                background:
-                                  'linear-gradient(135deg, rgba(255,255,255,0.16) 0%, transparent 45%, rgba(0,0,0,0.22) 100%)'
-                              }}
                             />
                             {isPinned && (
                               <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-black/65 flex items-center justify-center">
@@ -1647,11 +1619,8 @@ export const PlaylistView: React.FC<Props> = ({
                             )}
                           </div>
 
-                          {/* Clean Full Playlist Name Only (Zero Track Count, Zero Clutter!) */}
-                          <div
-                            className="px-0.5 pt-2 text-[12px] font-bold leading-snug text-white/95 break-words"
-                            style={isPlayingThis ? { color: playAllColor } : undefined}
-                          >
+                          {/* Clean Pure White Playlist Name (No Colored Highlight on Click/Play) */}
+                          <div className="px-0.5 pt-1.5 text-[11.5px] font-bold leading-snug text-white break-words line-clamp-2 w-full">
                             {pl.name}
                           </div>
                         </div>
@@ -1681,7 +1650,7 @@ export const PlaylistView: React.FC<Props> = ({
                       )}
                     </div>
 
-                    <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
+                    <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
                       {pinnedDiscographies.map((disc) => (
                         <button
                           key={`hub-disc-${disc.artistName}`}
@@ -1690,52 +1659,48 @@ export const PlaylistView: React.FC<Props> = ({
                             WatchSoundService.playTick(1.0);
                             onSelectArtist(disc.artistName);
                           }}
-                          className="shrink-0 w-[124px] rounded-[22px] bg-gradient-to-b from-white/[0.12] via-white/[0.05] to-white/[0.02] active:scale-[0.97] p-2.5 flex flex-col items-center text-center transition-transform"
+                          className="shrink-0 w-[104px] rounded-[20px] bg-black/35 border border-white/[0.08] active:scale-[0.97] p-2.5 flex flex-col items-center text-center transition-transform"
                           style={{
-                            boxShadow: '0 12px 24px -6px rgba(0,0,0,0.48), inset 0 1px 0.5px rgba(255,255,255,0.22)'
+                            boxShadow: '0 14px 26px -8px rgba(0,0,0,0.88), inset 0 -2px 5px rgba(0,0,0,0.4)'
                           }}
                         >
                           <div
-                            className="relative w-[72px] h-[72px] rounded-[18px] overflow-hidden bg-[#12141E] mb-2"
+                            className="relative w-[60px] h-[60px] rounded-full overflow-hidden bg-[#12141E] border border-white/15 mb-2"
                             style={{
-                              transform: 'perspective(500px) rotateX(4deg)',
-                              boxShadow: '0 10px 18px -4px rgba(0,0,0,0.65)'
+                              boxShadow: '0 10px 18px -4px rgba(0,0,0,0.75)'
                             }}
                           >
-                            {disc.avatarUrl ? (
-                              <img
-                                src={disc.avatarUrl}
-                                alt={disc.artistName}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-white/[0.06]">
-                                <Disc3 className="w-6 h-6 text-white/55" />
-                              </div>
-                            )}
+                            <CoverImage
+                              src={disc.avatarUrl || null}
+                              title={disc.artistName.replace(/\s*discography/i, '')}
+                              artist={disc.artistName.replace(/\s*discography/i, '')}
+                              alt={disc.artistName}
+                              size={200}
+                              className="w-full h-full object-cover"
+                            />
                           </div>
-                          <div className="text-[12px] font-bold text-white leading-tight break-words w-full">
+                          <div className="text-[11.5px] font-bold text-white leading-tight break-words line-clamp-2 w-full">
                             {disc.artistName.replace(/\s*discography/i, '')}
                           </div>
                         </button>
                       ))}
 
-                      {/* "+ Add Discography" quick card (Borderless Liquid Glass) */}
+                      {/* "+ Add Discography" quick card (Clean Transparent 3D, No Whitish Glow) */}
                       <button
                         type="button"
                         onClick={() => {
                           WatchSoundService.playTick(1.0);
                           setIsMobileAddSheetOpen(true);
                         }}
-                        className="shrink-0 w-[108px] rounded-[22px] bg-gradient-to-b from-white/[0.1] via-white/[0.04] to-white/[0.02] active:scale-[0.97] p-2.5 flex flex-col items-center justify-center text-center gap-1.5 transition-transform"
+                        className="shrink-0 w-[96px] rounded-[20px] bg-black/35 border border-white/[0.08] active:scale-[0.97] p-2.5 flex flex-col items-center justify-center text-center gap-1.5 transition-transform"
                         style={{
-                          boxShadow: '0 12px 24px -6px rgba(0,0,0,0.45), inset 0 1px 0.5px rgba(255,255,255,0.2)'
+                          boxShadow: '0 14px 26px -8px rgba(0,0,0,0.85), inset 0 -2px 5px rgba(0,0,0,0.4)'
                         }}
                       >
-                        <div className="w-10 h-10 rounded-full bg-white/[0.12] flex items-center justify-center text-white/85">
+                        <div className="w-9 h-9 rounded-full bg-white/[0.08] border border-white/10 flex items-center justify-center text-white/85">
                           <Plus className="w-4 h-4" />
                         </div>
-                        <span className="text-[11px] font-semibold text-white/70 leading-tight">
+                        <span className="text-[11px] font-semibold text-white/75 leading-tight">
                           Add<br />Discography
                         </span>
                       </button>

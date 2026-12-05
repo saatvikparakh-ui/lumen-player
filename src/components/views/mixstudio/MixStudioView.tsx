@@ -309,15 +309,7 @@ export const MixStudioView: React.FC<Props> = ({
     if (!saved) return;
     if (onShareMixProject) {
       onShareMixProject(saved);
-    }
-    const token = MixProjectStore.encodeSharePayload(saved);
-    const shareText = `Lumen Mix Recipe — "${saved.name}"\nCode: ${token}`;
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(shareText);
-        showToast('Mix saved to My Mixes & shareable recipe copied!');
-      }
-    } catch {
+    } else {
       showToast('Mix saved to My Mixes!');
     }
   };
