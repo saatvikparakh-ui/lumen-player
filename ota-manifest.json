@@ -17,9 +17,9 @@
     "version": "2.4.1",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "da120051d433d8d85b263029cff6d1715e0a814f95b350a7cdb80dc38d1a037b",
+    "installerSha256": "f1bea79a43d37e31328fddca29d9677f657fcb6a0e71547224cbb471823fe67e",
     "releaseNotes": "Lumen v2.4.1 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
   },
   "releaseNotes": "Lumen v2.4.1 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).",
-  "publishedAt": "2026-12-05T13:26:48.483Z"
+  "publishedAt": "2026-12-05T13:37:23.690Z"
 }
