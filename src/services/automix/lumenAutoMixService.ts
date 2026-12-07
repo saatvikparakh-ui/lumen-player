@@ -602,7 +602,7 @@ class LumenAutoMixController {
         tempoRatio: effectiveTempoRatio,
         preservePitch: bp.preservePitch !== false,
         gainCompensationDb: bp.gainCompensationDb || 0,
-        curveShape: 'dj_s_curve',
+        curveShape: 'build_to_cue',
         outgoingBassCutDb: dj?.eqA?.lowDb ? Math.min(bp.outgoingBassCutDb ?? -12, dj.eqA.lowDb) : bp.outgoingBassCutDb ?? -12,
         incomingBassStartDb: bp.incomingBassStartDb ?? -12,
         outgoingHighPassHz: effectiveHpfHz,
@@ -634,12 +634,14 @@ class LumenAutoMixController {
         fallbackReason: undefined
       };
 
+      const landMin = Math.floor((bp.resolvedLandingCueSec || 0) / 60);
+      const landSec = String(Math.floor((bp.resolvedLandingCueSec || 0) % 60)).padStart(2, '0');
       this.emit({
         state: 'MIXING',
         progress: 0.02,
         strategy: mappedPlan.strategy,
         lastPlan: mappedPlan,
-        statusMessage: `Mixing into ${incoming.title}...`
+        statusMessage: `Mixing → ${incoming.title} (Cue ${landMin}:${landSec})`
       });
       this.armMixingWatchdog(opId, incoming, fadeSec);
 
@@ -672,11 +674,17 @@ class LumenAutoMixController {
         return;
       }
 
+      const loopRegionA =
+        dj?.loopDeckA?.active && dj.loopDeckA.endSec > dj.loopDeckA.startSec + 0.35
+          ? { startSec: dj.loopDeckA.startSec, endSec: dj.loopDeckA.endSec }
+          : null;
+
       await AudioEngine.executeDesktopAutoMixTransition({
         incomingTrack: incoming,
         resolvedUrl,
         plan: mappedPlan,
         scheduleDelaySec: 0.03,
+        outgoingLoopRegion: loopRegionA,
         onProgress: (p) => {
           if (opId === this.operationId) this.emit({ progress: p });
         },
@@ -691,6 +699,12 @@ class LumenAutoMixController {
           if (opId === this.operationId) {
             this.clearMixingWatchdog();
             void AudioEngine.next();
+            // Even in worst-case fallback, jump to the saved Deck B landing cue instead of 0:00!
+            if (bp.resolvedLandingCueSec > 1) {
+              setTimeout(() => {
+                try { AudioEngine.seek(bp.resolvedLandingCueSec); } catch (_) {}
+              }, 350);
+            }
             this.setTransientState('COMPLETED', `Switched to ${incoming.title}`, 1400);
           }
         }

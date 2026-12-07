@@ -2869,9 +2869,31 @@ export class AudioEngine {
     const cachedBlobUrl = trackId ? AudioStreamBufferCache.getReusablePlaybackUrl(trackId) : null;
     const fullUrl = cachedBlobUrl || resolveApiUrl(resolvedUrl);
 
+    const applyPrewarmSeek = () => {
+      if (entrySec <= 0) return;
+      try {
+        const dur = incomingAudio.duration;
+        const safeTarget = Number.isFinite(dur) && dur > 2 ? Math.min(entrySec, dur - 1) : entrySec;
+        if (Math.abs((incomingAudio.currentTime || 0) - safeTarget) > 0.35) {
+          incomingAudio.currentTime = safeTarget;
+        }
+      } catch {
+        // Ignore until metadata loads
+      }
+    };
+
     if (incomingAudio.src !== fullUrl) {
       incomingAudio.src = fullUrl;
+      if (entrySec > 0) {
+        incomingAudio.addEventListener('loadedmetadata', applyPrewarmSeek, { once: true });
+      }
       try { incomingAudio.load(); } catch (_) {}
+    } else if (entrySec > 0) {
+      if (incomingAudio.readyState >= 1) {
+        applyPrewarmSeek();
+      } else {
+        incomingAudio.addEventListener('loadedmetadata', applyPrewarmSeek, { once: true });
+      }
     }
     incomingAudio.preload = 'auto';
     incomingAudio.playbackRate = preservePitch ? tempoRatio : 1.0;
@@ -2879,13 +2901,7 @@ export class AudioEngine {
     (incomingAudio as any).preservesPitch = preservePitch;
     (incomingAudio as any).mozPreservesPitch = preservePitch;
     (incomingAudio as any).webkitPreservesPitch = preservePitch;
-    try {
-      if (entrySec > 0 && Math.abs(incomingAudio.currentTime - entrySec) > 0.4) {
-        incomingAudio.currentTime = entrySec;
-      }
-    } catch {
-      // Wait for metadata load
-    }
+    applyPrewarmSeek();
   }
 
   /**
@@ -2901,6 +2917,7 @@ export class AudioEngine {
     resolvedUrl: string;
     plan: AutoMixPlan;
     scheduleDelaySec?: number;
+    outgoingLoopRegion?: { startSec: number; endSec: number } | null;
     onProgress: (progress: number) => void;
     onMetadataHandoff: (incoming: Track) => void;
     onComplete: () => void;
@@ -2916,7 +2933,7 @@ export class AudioEngine {
     this.setupAudioContext();
     this.cancelDesktopAutoMixTransition();
 
-    const { incomingTrack, resolvedUrl, plan, scheduleDelaySec = 0.03, onProgress, onMetadataHandoff, onComplete, onCancelOrError, onExecutionMetrics } = params;
+    const { incomingTrack, resolvedUrl, plan, scheduleDelaySec = 0.03, outgoingLoopRegion, onProgress, onMetadataHandoff, onComplete, onCancelOrError, onExecutionMetrics } = params;
     const gen = this.playGenerationId;
 
     const outgoingDeckId = this.activeDeck;
@@ -3241,16 +3258,69 @@ export class AudioEngine {
       return;
     }
 
+    let activeIncomingEl: HTMLAudioElement = incomingAudio;
+    let usedCorsHtml5Fallback = false;
+
     try {
       await incomingAudio.play();
-    } catch (err: any) {
-      this.cancelDesktopAutoMixTransition();
-      onCancelOrError(err?.message || 'Incoming deck playback failed');
-      return;
+    } catch (primaryErr: any) {
+      // CORS-SAFE FALLBACK: If crossOrigin='anonymous' blocked a direct CDN stream on Deck B,
+      // seamlessly spin up a non-CORS HTML5 <audio> element at the exact entry cue so the mix
+      // NEVER aborts into a 0.5s pause + hard-cut to 0:00!
+      try {
+        const fb = new Audio();
+        fb.preload = 'auto';
+        fb.src = fullIncomingUrl;
+        fb.volume = 0;
+        fb.playbackRate = plan.preservePitch ? plan.tempoRatio : 1.0;
+        (fb as any).preservesPitch = plan.preservePitch;
+        (fb as any).mozPreservesPitch = plan.preservePitch;
+        (fb as any).webkitPreservesPitch = plan.preservePitch;
+
+        await new Promise<void>((resolve) => {
+          if (fb.readyState >= 2) {
+            resolve();
+            return;
+          }
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            fb.removeEventListener('canplay', finish);
+            fb.removeEventListener('loadedmetadata', finish);
+            fb.removeEventListener('error', finish);
+            resolve();
+          };
+          fb.addEventListener('canplay', finish, { once: true });
+          fb.addEventListener('loadedmetadata', finish, { once: true });
+          fb.addEventListener('error', finish, { once: true });
+          try { fb.load(); } catch (_) {}
+          setTimeout(finish, 2200);
+        });
+
+        if (targetEntrySec > 0) {
+          try {
+            const d = fb.duration;
+            fb.currentTime = Number.isFinite(d) && d > 2 ? Math.min(targetEntrySec, d - 1) : targetEntrySec;
+          } catch (_) {}
+        }
+
+        await fb.play();
+        activeIncomingEl = fb;
+        usedCorsHtml5Fallback = true;
+        // Wire standard deck listeners onto the promoted fallback element
+        this.initDeck(fb, incomingDeckId);
+        // Remove crossOrigin that initDeck sets on desktop so this CDN stream keeps playing cleanly
+        fb.removeAttribute('crossorigin');
+      } catch (fbErr: any) {
+        this.cancelDesktopAutoMixTransition();
+        onCancelOrError(fbErr?.message || primaryErr?.message || 'Incoming deck playback failed');
+        return;
+      }
     }
 
     if (cancelled || gen !== this.playGenerationId) {
-      try { incomingAudio.pause(); } catch (_) {}
+      try { activeIncomingEl.pause(); } catch (_) {}
       onCancelOrError('Transition cancelled');
       return;
     }
@@ -3261,17 +3331,28 @@ export class AudioEngine {
       scheduledStartMs,
       actualStartMs,
       timingErrorMs,
-      bufferStatus: bufferStatusLabel
+      bufferStatus: usedCorsHtml5Fallback ? 'CORS-Safe HTML5 Dual-Deck' : bufferStatusLabel
     });
 
     // Start 128-step gain, handoff-centered EQ bass-swap, HPF, and Echo-Out curves locked strictly to ctx.currentTime!
-    if (this.ctx && outgoingGain && incomingGain) {
+    if (this.ctx && outgoingGain && incomingGain && !usedCorsHtml5Fallback) {
       const steps = 128;
       const outCurve = new Float32Array(steps);
       const inCurve = new Float32Array(steps);
       for (let i = 0; i < steps; i++) {
         const u = i / (steps - 1);
-        if (plan.curveShape === 'dj_s_curve') {
+        if (plan.curveShape === 'build_to_cue') {
+          // Exact unified Build-to-Cue curve (matches Mix Studio Preview 100%!)
+          if (u <= 0.55) {
+            const k = u / 0.55;
+            outCurve[i] = 1.0 - 0.25 * k;
+            inCurve[i] = 0.72 * k * gainLinearTrim;
+          } else {
+            const k = (u - 0.55) / 0.45;
+            outCurve[i] = Math.max(0.0001, 0.75 * (1.0 - k));
+            inCurve[i] = (0.72 + 0.28 * k) * gainLinearTrim;
+          }
+        } else if (plan.curveShape === 'dj_s_curve') {
           const s = 0.5 * (1 - Math.cos(u * Math.PI));
           outCurve[i] = Math.cos(s * Math.PI * 0.5);
           inCurve[i] = Math.sin(s * Math.PI * 0.5) * gainLinearTrim;
@@ -3342,17 +3423,44 @@ export class AudioEngine {
       const p = Math.min(1, (Date.now() - startMs) / totalMs);
       onProgress(p);
 
-      // HTML5 fallback volume curve if Web Audio context is unavailable
-      if (!this.ctx || !outgoingGain || !incomingGain) {
+      // Honor saved Deck A Section Loop during the buildup if configured!
+      if (
+        outgoingLoopRegion &&
+        !outgoingAudio.paused &&
+        outgoingLoopRegion.endSec > outgoingLoopRegion.startSec + 0.35 &&
+        outgoingAudio.currentTime >= outgoingLoopRegion.endSec - 0.05
+      ) {
+        try { outgoingAudio.currentTime = outgoingLoopRegion.startSec; } catch (_) {}
+      }
+
+      // HTML5 fallback volume curve if Web Audio context is unavailable OR CORS fallback deck is active
+      if (!this.ctx || !outgoingGain || !incomingGain || usedCorsHtml5Fallback) {
         const baseVol = this.userVolume;
-        outgoingAudio.volume = Math.max(0, Math.min(1, Math.cos(p * Math.PI * 0.5) * baseVol));
-        incomingAudio.volume = Math.max(0, Math.min(1, Math.sin(p * Math.PI * 0.5) * baseVol * gainLinearTrim));
+        const outLevel =
+          plan.curveShape === 'build_to_cue'
+            ? p <= 0.55
+              ? 1.0 - 0.25 * (p / 0.55)
+              : Math.max(0, 0.75 * (1.0 - (p - 0.55) / 0.45))
+            : Math.cos(p * Math.PI * 0.5);
+        const inLevel =
+          plan.curveShape === 'build_to_cue'
+            ? p <= 0.55
+              ? 0.72 * (p / 0.55)
+              : 0.72 + 0.28 * ((p - 0.55) / 0.45)
+            : Math.sin(p * Math.PI * 0.5);
+
+        if (this.ctx && outgoingGain && usedCorsHtml5Fallback) {
+          outgoingGain.gain.setTargetAtTime(Math.max(0.0001, outLevel), this.ctx.currentTime, 0.02);
+        } else {
+          outgoingAudio.volume = Math.max(0, Math.min(1, outLevel * baseVol));
+        }
+        activeIncomingEl.volume = Math.max(0, Math.min(1, inLevel * baseVol * gainLinearTrim));
       }
 
       // Gently glide matched playbackRate back toward natural 1.000x during final 40% of blend
       if (plan.tempoRatio !== 1.0 && p >= 0.6) {
         const relax = (p - 0.6) / 0.4;
-        incomingAudio.playbackRate = plan.tempoRatio + (1.0 - plan.tempoRatio) * relax;
+        activeIncomingEl.playbackRate = plan.tempoRatio + (1.0 - plan.tempoRatio) * relax;
       }
 
       // Commit track metadata & deck ownership at the musical midpoint (~45%)
@@ -3361,7 +3469,11 @@ export class AudioEngine {
         this.finishTrackTelemetry(this.currentTrack, 'completed');
         const committed = this.commitAutoMixQueueAdvance(incomingTrack.id);
         this.activeDeck = incomingDeckId;
-        this.audio = incomingAudio;
+        if (usedCorsHtml5Fallback) {
+          if (incomingDeckId === 'A') this.audioA = activeIncomingEl;
+          else this.audioB = activeIncomingEl;
+        }
+        this.audio = activeIncomingEl;
         const promotedTrack = committed?.track || incomingTrack;
         this.currentTrack = promotedTrack.streamUrl
           ? promotedTrack
@@ -3390,7 +3502,8 @@ export class AudioEngine {
           outgoingAudio.currentTime = 0;
           outgoingAudio.playbackRate = 1.0;
           outgoingAudio.volume = this.userVolume;
-          incomingAudio.playbackRate = 1.0;
+          activeIncomingEl.playbackRate = 1.0;
+          activeIncomingEl.volume = this.userVolume;
         } catch (_) {}
 
         if (this.ctx && outgoingGain && incomingGain) {

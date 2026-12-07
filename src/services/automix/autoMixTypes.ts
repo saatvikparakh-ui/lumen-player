@@ -122,7 +122,7 @@ export interface TransitionScoreBreakdown {
 export interface AutoMixPlan {
   id: string;
   strategy: MixStrategy;
-  curveShape: 'dj_s_curve' | 'equal_power' | 'short_clean';
+  curveShape: 'dj_s_curve' | 'equal_power' | 'short_clean' | 'build_to_cue';
   scores: TransitionScoreBreakdown;
   triggerAtOutgoingSec: number; // blendStartSeconds in Song A
   handoffOutgoingSec: number;   // Musical handoff point where Song B becomes dominant

@@ -79,7 +79,7 @@ export interface LumenAudioPluginInterface {
     preservePitch: boolean;
     gainCompensationLinear: number;
     enableBassSwapEq?: boolean;
-    curveShape?: 'dj_s_curve' | 'equal_power' | 'short_clean';
+    curveShape?: 'dj_s_curve' | 'equal_power' | 'short_clean' | 'build_to_cue';
   }): Promise<{ started: boolean }>;
   cancelAutoMixTransition(): Promise<{ cancelled: boolean }>;
   analyzeTrackAudio(options: {
