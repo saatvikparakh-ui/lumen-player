@@ -81,6 +81,24 @@ export interface LumenAudioPluginInterface {
     enableBassSwapEq?: boolean;
     curveShape?: 'dj_s_curve' | 'equal_power' | 'short_clean' | 'build_to_cue';
   }): Promise<{ started: boolean }>;
+  scheduleBackgroundAutoMix?(options: {
+    outgoingTrackId: string;
+    exitPositionMs: number;
+    trackId: string;
+    url: string;
+    title: string;
+    artist: string;
+    album?: string;
+    artworkUrl?: string;
+    entryPositionMs: number;
+    durationMs: number;
+    tempoRatio?: number;
+    preservePitch?: boolean;
+    gainCompensationLinear?: number;
+    enableBassSwapEq?: boolean;
+    curveShape?: 'dj_s_curve' | 'equal_power' | 'short_clean' | 'build_to_cue';
+  }): Promise<{ scheduled: boolean }>;
+  clearBackgroundAutoMix?(): Promise<{ cleared: boolean }>;
   cancelAutoMixTransition(): Promise<{ cancelled: boolean }>;
   analyzeTrackAudio(options: {
     url: string;

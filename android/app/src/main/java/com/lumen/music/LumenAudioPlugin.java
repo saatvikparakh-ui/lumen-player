@@ -602,6 +602,59 @@ public class LumenAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void scheduleBackgroundAutoMix(PluginCall call) {
+        final String outgoingTrackId = call.getString("outgoingTrackId", "");
+        final long exitPositionMs = getNumberLong(call, "exitPositionMs", -1L);
+        final String trackId = call.getString("trackId", "");
+        final String url = call.getString("url");
+        final String title = call.getString("title", "Unknown Title");
+        final String artist = call.getString("artist", "Unknown Artist");
+        final String album = call.getString("album", "Lumen Mix");
+        final String artworkUrl = call.getString("artworkUrl", "");
+        final long entryPositionMs = getNumberLong(call, "entryPositionMs", 0L);
+        final long durationMs = getNumberLong(call, "durationMs", 6000L);
+        final float tempoRatio = getNumberFloat(call, "tempoRatio", 1.0f);
+        final boolean preservePitch = Boolean.TRUE.equals(call.getBoolean("preservePitch", true));
+        final float gainComp = getNumberFloat(call, "gainCompensationLinear", 1.0f);
+        final boolean enableBassSwapEq = Boolean.TRUE.equals(call.getBoolean("enableBassSwapEq", true));
+        final String curveShape = call.getString("curveShape", "build_to_cue");
+
+        if (outgoingTrackId == null || outgoingTrackId.isEmpty() || url == null || url.isEmpty() || exitPositionMs <= 0L) {
+            JSObject ret = new JSObject();
+            ret.put("scheduled", false);
+            call.resolve(ret);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
+            boolean ok = false;
+            if (service != null) {
+                service.scheduleBackgroundAutoMix(
+                        outgoingTrackId, exitPositionMs, trackId, url, title, artist, album, artworkUrl,
+                        entryPositionMs, durationMs, tempoRatio, preservePitch, gainComp, enableBassSwapEq, curveShape
+                );
+                ok = true;
+            }
+            JSObject ret = new JSObject();
+            ret.put("scheduled", ok);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void clearBackgroundAutoMix(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();
+            if (service != null) {
+                service.clearBackgroundAutoMix();
+            }
+            JSObject ret = new JSObject();
+            ret.put("cleared", true);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
     public void cancelAutoMixTransition(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             LumenPlaybackService service = playbackService != null ? playbackService : LumenPlaybackService.getInstance();

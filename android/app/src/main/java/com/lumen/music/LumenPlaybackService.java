@@ -129,6 +129,70 @@ public class LumenPlaybackService extends MediaSessionService {
     private float smoothBass = 0f;
     private float smoothMid = 0f;
     private float smoothTreble = 0f;
+
+    // Native foreground-service background AutoMix / Saved Mix scheduler (runs even with screen locked!)
+    private String bgOutgoingTrackId = null;
+    private long bgExitPositionMs = -1L;
+    private boolean bgPrewarmed = false;
+    private boolean bgTriggered = false;
+    private String bgTrackId = "";
+    private String bgUrl = "";
+    private String bgTitle = "";
+    private String bgArtist = "";
+    private String bgAlbum = "Lumen Mix";
+    private String bgArtworkUrl = "";
+    private long bgEntryPositionMs = 0L;
+    private long bgDurationMs = 6000L;
+    private float bgTempoRatio = 1.0f;
+    private boolean bgPreservePitch = true;
+    private float bgGainComp = 1.0f;
+    private boolean bgEnableBassSwap = true;
+    private String bgCurveShape = "build_to_cue";
+
+    public void scheduleBackgroundAutoMix(
+            String outgoingTrackId,
+            long exitPositionMs,
+            String trackId,
+            String url,
+            String title,
+            String artist,
+            String album,
+            String artworkUrl,
+            long entryPositionMs,
+            long durationMs,
+            float tempoRatio,
+            boolean preservePitch,
+            float gainComp,
+            boolean enableBassSwap,
+            String curveShape
+    ) {
+        this.bgOutgoingTrackId = outgoingTrackId;
+        this.bgExitPositionMs = Math.max(1500L, exitPositionMs);
+        this.bgPrewarmed = false;
+        this.bgTriggered = false;
+        this.bgTrackId = trackId != null ? trackId : "";
+        this.bgUrl = url != null ? url : "";
+        this.bgTitle = title != null ? title : "Unknown Title";
+        this.bgArtist = artist != null ? artist : "Unknown Artist";
+        this.bgAlbum = album != null ? album : "Lumen Mix";
+        this.bgArtworkUrl = artworkUrl != null ? artworkUrl : "";
+        this.bgEntryPositionMs = Math.max(0L, entryPositionMs);
+        this.bgDurationMs = Math.max(800L, Math.min(30000L, durationMs));
+        this.bgTempoRatio = tempoRatio;
+        this.bgPreservePitch = preservePitch;
+        this.bgGainComp = gainComp;
+        this.bgEnableBassSwap = enableBassSwap;
+        this.bgCurveShape = curveShape != null ? curveShape : "build_to_cue";
+    }
+
+    public void clearBackgroundAutoMix() {
+        this.bgOutgoingTrackId = null;
+        this.bgExitPositionMs = -1L;
+        this.bgPrewarmed = false;
+        this.bgTriggered = false;
+        this.bgUrl = "";
+    }
+
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
     private final Runnable progressRunnable = new Runnable() {
         @Override
@@ -140,6 +204,35 @@ public class LumenPlaybackService extends MediaSessionService {
                 if (now - lastSeekAtMs >= 350) {
                     if (LumenAudioPlugin.getInstance() != null) {
                         LumenAudioPlugin.getInstance().notifyStateChange(true, pos, dur > 0 ? dur : 0);
+                    }
+                }
+                // Execute scheduled Saved Mix / AutoMix natively in foreground service (works with screen off!)
+                if (bgOutgoingTrackId != null && bgExitPositionMs > 0 && bgUrl != null && !bgUrl.isEmpty()) {
+                    String activeId = LumenPlaybackState.get().trackId;
+                    if (activeId != null && activeId.equals(bgOutgoingTrackId)) {
+                        long effectiveExit = dur > 4000 ? Math.min(bgExitPositionMs, dur - Math.min(bgDurationMs, dur / 2)) : bgExitPositionMs;
+                        if (!bgPrewarmed && pos >= Math.max(0L, effectiveExit - 18000L)) {
+                            bgPrewarmed = true;
+                            prepareAutoMixDeck(bgTrackId, bgUrl, bgTitle, bgArtist, bgAlbum, bgArtworkUrl, bgEntryPositionMs, bgTempoRatio, bgPreservePitch);
+                        }
+                        if (!bgTriggered && pos >= Math.max(1000L, effectiveExit - 150L)) {
+                            bgTriggered = true;
+                            String tId = bgTrackId;
+                            String tUrl = bgUrl;
+                            String tTitle = bgTitle;
+                            String tArtist = bgArtist;
+                            String tAlbum = bgAlbum;
+                            String tArt = bgArtworkUrl;
+                            long tEntry = bgEntryPositionMs;
+                            long tDur = bgDurationMs;
+                            float tTempo = bgTempoRatio;
+                            boolean tPitch = bgPreservePitch;
+                            float tGain = bgGainComp;
+                            boolean tBass = bgEnableBassSwap;
+                            String tCurve = bgCurveShape;
+                            clearBackgroundAutoMix();
+                            executeAutoMixTransition(tId, tUrl, tTitle, tArtist, tAlbum, tArt, tEntry, tDur, tTempo, tPitch, tGain, tBass, tCurve);
+                        }
                     }
                 }
                 progressWidgetTick++;

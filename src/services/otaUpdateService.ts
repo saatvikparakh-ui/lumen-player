@@ -6,8 +6,8 @@ import {
   type OtaManifest
 } from './otaUpdateLogic';
 
-export const BUILTIN_APP_VERSION = '2.4.2';
-export const BUILTIN_WEB_BUNDLE_VERSION = '2.4.2';
+export const BUILTIN_APP_VERSION = '2.5.0';
+export const BUILTIN_WEB_BUNDLE_VERSION = '2.5.0';
 
 const MANIFEST_URLS = [
   'https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-manifest.json',

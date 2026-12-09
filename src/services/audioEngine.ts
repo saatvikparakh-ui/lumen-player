@@ -289,11 +289,11 @@ export class AudioEngine {
     }
   }
 
-  private static initDeck(deckEl: HTMLAudioElement, deckId: 'A' | 'B'): void {
+  private static initDeck(deckEl: HTMLAudioElement, deckId: 'A' | 'B', skipCrossOrigin = false): void {
     // Only set crossOrigin on desktop where Web Audio nodes connect to MediaElementSource
-    // On native mobile/Android, omitting crossOrigin allows native hardware audio to load CDN streams freely without CORS failures
+    // On native mobile/Android (or CORS fallback decks), omitting crossOrigin allows hardware audio to load CDN streams freely
     const isMobile = ApiClient.isCapacitor() || (typeof navigator !== 'undefined' && /android|iphone|ipad|ipod/i.test(navigator.userAgent));
-    if (!isMobile) {
+    if (!isMobile && !skipCrossOrigin) {
       deckEl.crossOrigin = 'anonymous';
     }
     deckEl.preload = 'metadata';
@@ -2679,9 +2679,20 @@ export class AudioEngine {
     };
   }
 
-  static async resolveTrackStreamForAutoMix(track: Track): Promise<ResolvedPlayback | null> {
+  static async resolveTrackStreamForAutoMix(track: Track, forceFresh = false): Promise<ResolvedPlayback | null> {
     if (!track) return null;
-    if (track.streamUrl && !track.streamUrl.startsWith('/api/search') && !track.streamUrl.includes('apple.com')) {
+    const isLocalUrl =
+      Boolean(track.streamUrl) &&
+      (track.streamUrl!.startsWith('blob:') ||
+        track.streamUrl!.startsWith('file://') ||
+        track.streamUrl!.startsWith('http://127.0.0.1:3847') ||
+        track.streamUrl!.startsWith('http://localhost:3847'));
+    if (
+      !forceFresh &&
+      track.streamUrl &&
+      !track.streamUrl.startsWith('/api/search') &&
+      !track.streamUrl.includes('apple.com')
+    ) {
       return {
         streamUrl: track.streamUrl,
         duration: track.actualMediaDuration || track.duration || 180,
@@ -2690,8 +2701,18 @@ export class AudioEngine {
         providerName: 'Cached'
       };
     }
+    if (forceFresh && isLocalUrl) {
+      return {
+        streamUrl: track.streamUrl!,
+        duration: track.actualMediaDuration || track.duration || 180,
+        playbackType: track.playbackType || 'local',
+        isExplicitPreview: false,
+        providerName: 'Local'
+      };
+    }
     try {
-      const res = await PlaybackResolver.resolvePlayback(track);
+      const cleanTrack: Track = forceFresh ? { ...track, streamUrl: '' } : track;
+      const res = await PlaybackResolver.resolvePlayback(cleanTrack);
       if (res?.streamUrl) {
         let finalUrl = res.streamUrl;
         if (!track.isExplicitPreview && finalUrl.includes('apple.com')) {
@@ -3264,13 +3285,13 @@ export class AudioEngine {
     try {
       await incomingAudio.play();
     } catch (primaryErr: any) {
-      // CORS-SAFE FALLBACK: If crossOrigin='anonymous' blocked a direct CDN stream on Deck B,
-      // seamlessly spin up a non-CORS HTML5 <audio> element at the exact entry cue so the mix
-      // NEVER aborts into a 0.5s pause + hard-cut to 0:00!
-      try {
+      // CORS & EXPIRED-URL RESILIENT FALLBACK:
+      // 1) Try a clean non-CORS HTML5 deck with current URL (handles CDN CORS blocks)
+      // 2) If that also fails (e.g., expired signed URL -> 403/410), force-resolve a FRESH URL and retry once!
+      const tryNonCorsPlay = async (urlToTry: string): Promise<HTMLAudioElement> => {
         const fb = new Audio();
         fb.preload = 'auto';
-        fb.src = fullIncomingUrl;
+        fb.src = urlToTry;
         fb.volume = 0;
         fb.playbackRate = plan.preservePitch ? plan.tempoRatio : 1.0;
         (fb as any).preservesPitch = plan.preservePitch;
@@ -3306,12 +3327,23 @@ export class AudioEngine {
         }
 
         await fb.play();
+        return fb;
+      };
+
+      try {
+        let fb: HTMLAudioElement;
+        try {
+          fb = await tryNonCorsPlay(fullIncomingUrl);
+        } catch {
+          // Force a brand-new stream URL in case the cached/saved URL expired!
+          const fresh = await this.resolveTrackStreamForAutoMix(incomingTrack, true);
+          if (!fresh?.streamUrl) throw primaryErr;
+          fb = await tryNonCorsPlay(resolveApiUrl(fresh.streamUrl));
+        }
         activeIncomingEl = fb;
         usedCorsHtml5Fallback = true;
-        // Wire standard deck listeners onto the promoted fallback element
-        this.initDeck(fb, incomingDeckId);
-        // Remove crossOrigin that initDeck sets on desktop so this CDN stream keeps playing cleanly
-        fb.removeAttribute('crossorigin');
+        // Wire standard deck listeners WITHOUT setting crossOrigin='anonymous'
+        this.initDeck(fb, incomingDeckId, true);
       } catch (fbErr: any) {
         this.cancelDesktopAutoMixTransition();
         onCancelOrError(fbErr?.message || primaryErr?.message || 'Incoming deck playback failed');

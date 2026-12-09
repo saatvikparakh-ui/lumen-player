@@ -21,9 +21,16 @@ function emitChange(): void {
 }
 
 function compactTrackRef(track: Track): Track {
+  const rawUrl = track.streamUrl ? String(track.streamUrl) : '';
+  const rawPath = track.path ? String(track.path) : '';
+  // Never persist ephemeral remote streaming URLs (they expire in hours and cause Deck B 403/410 failures!)
+  const isPersistentLocalUrl =
+    rawUrl.startsWith('file://') ||
+    rawUrl.startsWith('http://127.0.0.1:3847') ||
+    rawUrl.startsWith('http://localhost:3847');
   return {
     id: String(track.id || `trk_${Date.now()}`),
-    path: String(track.path || ''),
+    path: rawPath,
     filename: String(track.filename || ''),
     title: String(track.title || 'Unknown Title'),
     artist: String(track.artist || 'Unknown Artist'),
@@ -31,7 +38,10 @@ function compactTrackRef(track: Track): Track {
     duration: Number(track.duration) || 180,
     artworkUrl: track.artworkUrl ? String(track.artworkUrl) : null,
     hasArtwork: Boolean(track.artworkUrl),
-    streamUrl: track.streamUrl ? String(track.streamUrl) : '',
+    streamUrl: isPersistentLocalUrl ? rawUrl : '',
+    isStream: !isPersistentLocalUrl,
+    ...(track.videoId ? { videoId: String(track.videoId) } : {}),
+    ...(track.source ? { source: track.source } : {}),
     addedAt: Number(track.addedAt) || Date.now()
   };
 }

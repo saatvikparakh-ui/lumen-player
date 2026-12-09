@@ -74,6 +74,9 @@ class LumenAutoMixController {
         const isDeckA = track?.id === this.activeSavedMix.project.deckA.id;
         if (!isDeckA) {
           this.activeSavedMix = null;
+          if (isNativeAndroid()) {
+            void LumenAudio.clearBackgroundAutoMix?.().catch(() => {});
+          }
         }
       }
       this.autoPrepareTrackId = null;
@@ -123,10 +126,10 @@ class LumenAutoMixController {
             : Math.max(4, durSec - fadeDur - 4);
         const exitSec = Math.max(2, Math.min(durSec - Math.min(fadeDur + 0.5, durSec * 0.45), rawExitSec));
 
-        // Pre-warm 18s ahead (or immediately if exitSec <= 18s) so Deck B enters with 0ms pause!
-        if (!sm.prewarmed && posSec >= Math.max(0, exitSec - 18)) {
+        // Pre-warm 25s ahead (or immediately if exitSec <= 25s) with a FRESH stream URL so Deck B never hits 403/410!
+        if (!sm.prewarmed && posSec >= Math.max(0, exitSec - 25)) {
           sm.prewarmed = true;
-          void AudioEngine.resolveTrackStreamForAutoMix(sm.project.deckB).then((res) => {
+          void AudioEngine.resolveTrackStreamForAutoMix(sm.project.deckB, true).then((res) => {
             if (!res?.streamUrl || this.activeSavedMix !== sm) return;
             sm.resolvedIncomingUrl = res.streamUrl;
             const fullUrl = resolveApiUrl(res.streamUrl);
@@ -135,6 +138,25 @@ class LumenAutoMixController {
                 ? Math.max(0.88, Math.min(1.12, 1 + sm.project.djControls.tempoOffsetPct / 100))
                 : sm.plan.tempoRatio || 1.0;
             if (isNativeAndroid()) {
+              const gainLinear = Math.min(1.15, Math.max(0.58, Math.pow(10, (sm.plan.gainCompensationDb || 0) / 20)));
+              // Also arm native foreground service scheduler so the mix fires even if phone is locked!
+              void LumenAudio.scheduleBackgroundAutoMix?.({
+                outgoingTrackId: sm.project.deckA.id,
+                exitPositionMs: Math.round(exitSec * 1000),
+                trackId: sm.project.deckB.id,
+                url: fullUrl,
+                title: sm.project.deckB.title || 'Unknown Title',
+                artist: sm.project.deckB.artist || 'Unknown Artist',
+                album: sm.project.deckB.album || 'Lumen Mix',
+                artworkUrl: sm.project.deckB.artworkUrl ? resolveApiUrl(sm.project.deckB.artworkUrl) : '',
+                entryPositionMs: Math.round(Math.max(0, sm.plan.buildupStartSec) * 1000),
+                durationMs: Math.round(fadeDur * 1000),
+                tempoRatio: djTempo,
+                preservePitch: sm.plan.preservePitch !== false,
+                gainCompensationLinear: gainLinear,
+                enableBassSwapEq: (sm.plan.outgoingBassCutDb ?? -12) < -1,
+                curveShape: 'build_to_cue'
+              }).catch(() => {});
               void LumenAudio.prepareAutoMixDeck({
                 trackId: sm.project.deckB.id,
                 url: fullUrl,
@@ -534,7 +556,50 @@ class LumenAutoMixController {
       resolvedIncomingUrl: null
     };
 
-    AudioEngine.playTrack(project.deckA, [project.deckA, project.deckB]);
+    // Strip any stale/expired streamUrl on Deck A before playing so Song A always resolves fresh too!
+    const freshDeckA: Track = {
+      ...project.deckA,
+      streamUrl:
+        project.deckA.streamUrl &&
+        (project.deckA.streamUrl.startsWith('file://') || project.deckA.streamUrl.startsWith('http://127.0.0.1:3847'))
+          ? project.deckA.streamUrl
+          : ''
+    };
+    AudioEngine.playTrack(freshDeckA, [freshDeckA, project.deckB]);
+
+    // On Android native, immediately resolve Deck B fresh & arm the foreground background scheduler
+    // so the mix STILL fires even if the user locks their phone right after tapping Play!
+    if (isNativeAndroid()) {
+      const smRef = this.activeSavedMix;
+      const fadeDur = Math.max(1.5, Math.min(28, plan.buildupDurationSec || 8));
+      const exitSec = Math.max(2, plan.exitCueSec);
+      const djTempo =
+        project.djControls?.tempoOffsetPct && Math.abs(project.djControls.tempoOffsetPct) > 0.1
+          ? Math.max(0.88, Math.min(1.12, 1 + project.djControls.tempoOffsetPct / 100))
+          : plan.tempoRatio || 1.0;
+      const gainLinear = Math.min(1.15, Math.max(0.58, Math.pow(10, (plan.gainCompensationDb || 0) / 20)));
+      void AudioEngine.resolveTrackStreamForAutoMix(project.deckB, true).then((res) => {
+        if (!res?.streamUrl || this.activeSavedMix !== smRef) return;
+        smRef.resolvedIncomingUrl = res.streamUrl;
+        void LumenAudio.scheduleBackgroundAutoMix?.({
+          outgoingTrackId: project.deckA.id,
+          exitPositionMs: Math.round(exitSec * 1000),
+          trackId: project.deckB.id,
+          url: resolveApiUrl(res.streamUrl),
+          title: project.deckB.title || 'Unknown Title',
+          artist: project.deckB.artist || 'Unknown Artist',
+          album: project.deckB.album || 'Lumen Mix',
+          artworkUrl: project.deckB.artworkUrl ? resolveApiUrl(project.deckB.artworkUrl) : '',
+          entryPositionMs: Math.round(Math.max(0, plan.buildupStartSec) * 1000),
+          durationMs: Math.round(fadeDur * 1000),
+          tempoRatio: djTempo,
+          preservePitch: plan.preservePitch !== false,
+          gainCompensationLinear: gainLinear,
+          enableBassSwapEq: (plan.outgoingBassCutDb ?? -12) < -1,
+          curveShape: 'build_to_cue'
+        }).catch(() => {});
+      });
+    }
   }
 
   private async executeSavedMixTransition(sm: {
@@ -566,7 +631,7 @@ class LumenAutoMixController {
     try {
       const resolvedUrl =
         sm.resolvedIncomingUrl ||
-        (await AudioEngine.resolveTrackStreamForAutoMix(incoming))?.streamUrl ||
+        (await AudioEngine.resolveTrackStreamForAutoMix(incoming, true))?.streamUrl ||
         '';
       if (opId !== this.operationId) return;
       if (!resolvedUrl) {
