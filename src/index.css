@@ -354,4 +354,17 @@ body.tv-mode {
   }
 }
 
+/* Auto-scaling typography & spacing for compact phones (<= 375px width or <= 690px height) */
+@media (max-width: 375px), (max-height: 690px) and (max-width: 639px) {
+  html[data-phone-tier="compact"] {
+    font-size: 14.5px;
+  }
+}
+
+@media (min-width: 420px) and (max-width: 639px) {
+  html[data-phone-tier="large"] {
+    font-size: 16px;
+  }
+}
+
 

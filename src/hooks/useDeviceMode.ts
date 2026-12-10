@@ -29,7 +29,20 @@ export function useDeviceMode() {
   const [detectedMode, setDetectedMode] = useState<DeviceMode>(() => detectScreenMode());
 
   useEffect(() => {
+    const syncPhoneMetrics = () => {
+      if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+        const vw = window.innerWidth;
+        const vh = window.visualViewport?.height || window.innerHeight;
+        const root = document.documentElement;
+        root.style.setProperty('--lumen-vw', `${vw}px`);
+        root.style.setProperty('--lumen-vh', `${Math.round(vh)}px`);
+        const tier = vw <= 375 || vh <= 690 ? 'compact' : vw >= 420 ? 'large' : 'regular';
+        root.setAttribute('data-phone-tier', tier);
+      }
+    };
+
     const handleResize = () => {
+      syncPhoneMetrics();
       setDetectedMode(detectScreenMode());
     };
 
@@ -37,10 +50,13 @@ export function useDeviceMode() {
       setDetectedMode(detectScreenMode());
     };
 
+    syncPhoneMetrics();
     window.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
     window.addEventListener('lumen-tv-mode-changed', handleTvChange);
     return () => {
       window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
       window.removeEventListener('lumen-tv-mode-changed', handleTvChange);
     };
   }, []);

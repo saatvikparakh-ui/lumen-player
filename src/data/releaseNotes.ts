@@ -31,6 +31,32 @@ export const STORAGE_KEY_LAST_SEEN_VERSION = 'lumen_whats_new_dismissed_version_
 export const STORAGE_KEY_WELCOME_SEEN = 'lumen_first_time_guide_dismissed_v1';
 
 export const APP_RELEASE_NOTES: Record<string, ReleaseNoteEntry> = {
+  '2.6.1': {
+    version: '2.6.1',
+    headline: 'Guest Mode Polish, Create Account First & Adaptive Phone UI',
+    subtitle: 'Guest sessions cleanly display Guest, Create Account appears first on the auth screen, starter playlists begin as New Playlist, and mobile layouts auto-calibrate to every phone model.',
+    dateLabel: 'Version 2.6.1',
+    highlights: [
+      {
+        id: 'guest-and-auth-polish',
+        badge: 'ONBOARDING',
+        title: 'Guest Display & Create Account First',
+        description:
+          'Guest sessions now always appear as Guest across menus, Create Account sits on the left as the primary sign-up option, and new libraries start with a clean New Playlist.',
+        whereToFind: 'Sign In & Library',
+        accent: '#06b6d4'
+      },
+      {
+        id: 'adaptive-phone-scaling',
+        badge: 'MOBILE UI',
+        title: 'Automatic Phone-Model Scaling & Safe Areas',
+        description:
+          'Headers, cards, mini-player clearance, and full player framing automatically calibrate to compact phones, tall screens, notches, and 3-button or gesture navigation bars.',
+        whereToFind: 'Active automatically on Mobile',
+        accent: '#a855f7'
+      }
+    ]
+  },
   '2.6.0': {
     version: '2.6.0',
     headline: 'Region Taste Onboarding, Crisp Artwork & Live Aux Jam Sync',

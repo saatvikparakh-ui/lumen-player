@@ -716,8 +716,8 @@ export const App: React.FC = () => {
         }
       : {
           uid: localStorage.getItem('lumen_persistent_uid') || 'usr_guest',
-          username: currentUsername || localStorage.getItem('lumen_user_handle') || 'listener',
-          displayName: currentUsername || localStorage.getItem('lumen_user_handle') || 'Listener',
+          username: currentUsername || localStorage.getItem('lumen_user_handle') || 'guest',
+          displayName: currentUsername || localStorage.getItem('lumen_user_handle') || 'Guest',
           email: null,
           photoURL: null,
           isGuest: true,
@@ -1300,7 +1300,10 @@ export const App: React.FC = () => {
 
       {/* MINIMALIST SLEEK MOBILE HEADER (LOGO + PROFILE/FRIENDS — ONLY ON HOME/FRIENDS/SEARCH) */}
       {isPhone && !isTvMode && currentView !== 'player' && currentView !== 'playlist' && (
-        <div className="fixed top-0 left-0 right-0 z-30 px-5 pt-10 pb-3 flex items-center justify-between pointer-events-none">
+        <div
+          className="fixed top-0 left-0 right-0 z-30 px-4 sm:px-5 pb-3 flex items-center justify-between pointer-events-none"
+          style={{ paddingTop: 'max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }}
+        >
           <div className="flex items-center gap-2 pointer-events-auto">
             <span 
               className="text-lg font-black tracking-widest font-syne uppercase"
@@ -1380,7 +1383,22 @@ export const App: React.FC = () => {
       )}
 
       {/* MAIN VIEW CONTENT CONTAINER */}
-      <main className={`w-full h-full ${currentView === 'player' ? '' : isPhone && currentView === 'playlist' ? 'pt-12 pb-3 px-2' : isTvMode ? 'pt-20 pb-10' : 'pt-20 pb-24'}`}>
+      <main
+        className={`w-full h-full ${currentView === 'player' ? '' : isPhone && currentView === 'playlist' ? 'px-2' : isPhone ? '' : isTvMode ? 'pt-20 pb-10' : 'pt-20 pb-24'}`}
+        style={
+          currentView !== 'player' && isPhone
+            ? currentView === 'playlist'
+              ? {
+                  paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
+                  paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)'
+                }
+              : {
+                  paddingTop: 'calc(max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem)) + 3.25rem)',
+                  paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 10.5rem)'
+                }
+            : undefined
+        }
+      >
         {/* VIEW 1: HOME (HORIZONTAL MAGNIFYING CAROUSEL WITH AMBIENT LED HALO) */}
         {currentView === 'home' && (
           <HomeCarouselView

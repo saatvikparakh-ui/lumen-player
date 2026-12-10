@@ -170,7 +170,7 @@ class FirebaseAuthServiceClass {
 
           const localAvatar = typeof window !== 'undefined' ? localStorage.getItem('lumen_user_avatar') : null;
           const profAvatar = prof?.photoURL;
-          const resolvedName = fbUser.displayName || (username ? `@${username}` : (fbUser.email ? fbUser.email.split('@')[0] : 'Listener'));
+          const resolvedName = fbUser.isAnonymous ? 'Guest' : (fbUser.displayName || (username ? `@${username}` : (fbUser.email ? fbUser.email.split('@')[0] : 'Listener')));
           const resolvedPhoto = localAvatar || profAvatar || fbUser.photoURL || (username ? `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(username)}&backgroundColor=080A10` : null);
 
           const appUser: AppUser = {
@@ -644,7 +644,7 @@ class FirebaseAuthServiceClass {
     const guestUser: AppUser = {
       uid: u.uid,
       email: null,
-      displayName: 'Guest Listener',
+      displayName: 'Guest',
       photoURL: null,
       isGuest: true,
       emailVerified: false,

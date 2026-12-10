@@ -7,8 +7,8 @@ import { mergePlaylistTracksWithPending } from './libraryRankingLogic';
 const DEFAULT_PLAYLISTS: CustomPlaylist[] = [
   {
     id: 'pl_midnight_starter',
-    name: 'LUMEN Midnight Hi-Fi',
-    description: 'Curated midnight aura, neon fidelity and deep soundscapes',
+    name: 'New Playlist',
+    description: 'Your personal Lumen playlist',
     coverUrl: null,
     coverColor: '#63E8FF',
     tracks: [],

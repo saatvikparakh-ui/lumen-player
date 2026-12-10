@@ -329,7 +329,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
         </div>
 
         {/* Left: Album Cover Art with dynamic glow */}
-        <div className="relative w-11 h-11 rounded-2xl overflow-hidden bg-black/60 border border-white/25 flex-shrink-0 shadow-lg mr-3">
+        <div className={`relative ${isNarrowPhone ? 'w-9 h-9 mr-2' : 'w-11 h-11 mr-3'} rounded-2xl overflow-hidden bg-black/60 border border-white/25 flex-shrink-0 shadow-lg`}>
           <CoverImage 
             src={currentTrack.artworkUrl} 
             alt={currentTrack.title} 

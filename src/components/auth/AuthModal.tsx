@@ -28,7 +28,7 @@ export const AuthModal: React.FC<Props> = ({
   dominantColor = '#63E8FF',
   onSuccess
 }) => {
-  const [tab, setTab] = useState<'login' | 'signup' | 'forgot'>('login');
+  const [tab, setTab] = useState<'login' | 'signup' | 'forgot'>('signup');
   
   // Sign In state
   const [loginEmail, setLoginEmail] = useState('');
@@ -252,19 +252,8 @@ export const AuthModal: React.FC<Props> = ({
         </div>
 
         <div className="relative z-10 space-y-4">
-          {/* Tabs: Sign In / Create Account */}
+          {/* Tabs: Create Account / Sign In */}
           <div className="flex p-1 bg-white/[0.06] rounded-2xl border border-white/10 gap-1">
-            <button
-              type="button"
-              onClick={() => { setTab('login'); setErrorMessage(null); setResetSuccessMessage(null); }}
-              className={`flex-1 py-2 px-1 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                tab === 'login' ? 'bg-white text-black shadow-md' : 'text-white/60 hover:text-white'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Sign In</span>
-            </button>
-
             <button
               type="button"
               onClick={() => { setTab('signup'); setErrorMessage(null); setResetSuccessMessage(null); }}
@@ -274,6 +263,17 @@ export const AuthModal: React.FC<Props> = ({
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Create Account</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setTab('login'); setErrorMessage(null); setResetSuccessMessage(null); }}
+              className={`flex-1 py-2 px-1 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                tab === 'login' ? 'bg-white text-black shadow-md' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
             </button>
           </div>
 
@@ -611,7 +611,7 @@ export const AuthModal: React.FC<Props> = ({
               disabled={isLoading}
               className="text-xs text-white/40 hover:text-white/80 transition-colors font-mono py-1 px-3 rounded-lg hover:bg-white/5 cursor-pointer inline-flex items-center gap-1.5"
             >
-              <span>Continue as Guest (Anonymous)</span>
+              <span>Continue as Guest</span>
               <ArrowRight className="w-3 h-3 text-lumen-cyan" />
             </button>
           </div>

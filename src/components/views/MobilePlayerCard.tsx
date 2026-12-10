@@ -267,7 +267,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
       )}
 
       <div
-        className={`w-full max-w-[440px] h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-4.25rem)] min-h-[540px] flex flex-col justify-between rounded-[28px] p-5 sm:p-6 backdrop-blur-3xl shadow-2xl relative overflow-hidden ${
+        className={`w-full max-w-[440px] h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-4rem)] min-h-[400px] max-h-[780px] flex flex-col justify-between rounded-[28px] p-4 sm:p-6 backdrop-blur-3xl shadow-2xl relative overflow-hidden ${
           isPureDark
             ? 'bg-gradient-to-br from-white/[0.05] via-black/75 to-black/90 border border-white/10'
             : 'bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-white/[0.02] border border-white/15'
@@ -310,7 +310,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
           <div className="flex-1 flex flex-col items-center justify-center relative z-10 min-h-0">
             <div
               onClick={onToggleStage}
-              className="w-[min(70vw,40dvh,320px)] h-[min(70vw,40dvh,320px)] aspect-square rounded-2xl overflow-hidden shadow-2xl border border-white/15 relative group cursor-pointer flex-shrink-0"
+              className="w-[min(64vw,36dvh,300px)] h-[min(64vw,36dvh,300px)] aspect-square rounded-2xl overflow-hidden shadow-2xl border border-white/15 relative group cursor-pointer flex-shrink-0"
               title="Tap to view lyrics"
             >
               <CoverImage

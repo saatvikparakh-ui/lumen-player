@@ -64,7 +64,7 @@ export const AccountSwitcherModal: React.FC<Props> = ({
               </div>
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-white flex items-center gap-1.5">
-                  {currentUser.displayName || 'Active Listener'}
+                  {currentUser.isGuest ? 'Guest' : (currentUser.displayName || 'Active Listener')}
                   <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-normal">
                     {currentUser.isGuest ? 'Guest' : 'Active'}
                   </span>
@@ -115,7 +115,7 @@ export const AccountSwitcherModal: React.FC<Props> = ({
               className="w-full flex items-center justify-center gap-2 text-xs font-medium text-rose-400 hover:text-rose-300 py-2.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
-              <span>Sign Out of {currentUser.displayName || 'Account'}</span>
+              <span>Sign Out of {currentUser.isGuest ? 'Guest' : (currentUser.displayName || 'Account')}</span>
             </button>
           </div>
         )}

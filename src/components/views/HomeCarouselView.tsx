@@ -211,7 +211,7 @@ const HorizontalShelf: React.FC<ShelfProps> = ({
                 setHoveredTrackId(null);
                 if (playlistMenuTrack?.id === track.id) setPlaylistMenuTrack(null);
               }}
-              className="relative flex-shrink-0 w-44 sm:w-52 transition-all duration-300 cursor-pointer"
+              className="relative flex-shrink-0 w-[clamp(142px,42vw,176px)] sm:w-52 transition-all duration-300 cursor-pointer"
               style={{
                 transform: isHovered ? 'scale(1.20)' : 'scale(1.0)',
                 zIndex: isHovered ? 30 : 10
@@ -562,7 +562,7 @@ export const HomeCarouselView: React.FC<Props> = ({
               <div
                 key={pl.id}
                 onClick={() => onOpenPlaylist(pl.id)}
-                className="flex-shrink-0 w-44 p-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-all cursor-pointer group hover:scale-105"
+                className="flex-shrink-0 w-[clamp(140px,42vw,176px)] p-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-all cursor-pointer group hover:scale-105"
               >
                 <div 
                   className="aspect-square w-full rounded-xl overflow-hidden mb-2.5 shadow-lg relative flex items-center justify-center"

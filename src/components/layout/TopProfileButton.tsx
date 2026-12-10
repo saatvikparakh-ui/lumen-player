@@ -64,7 +64,7 @@ export const TopProfileButton: React.FC<Props> = ({
     };
   }, [currentUser?.photoURL]);
 
-  const displayName = currentUser?.displayName || currentUser?.email?.split('@')[0] || (currentUser?.isGuest ? 'Guest Listener' : 'Saatvik');
+  const displayName = currentUser?.isGuest ? 'Guest' : (currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Guest');
 
   return (
     <div 
