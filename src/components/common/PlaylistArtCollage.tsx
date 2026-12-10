@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { CustomPlaylist } from '../../types/music';
 import { selectUniqueCollageCovers } from '../../services/playlistCollageLogic';
 import { withAlpha } from '../../services/colorSampler';
+import { applyResponsiveArtworkSize } from '../../services/network/artworkManager';
 
 interface Props {
   playlist: CustomPlaylist;
@@ -312,10 +313,15 @@ const COLLAGE_PRESETS: TileSpec[][] = [
 ];
 
 export const PlaylistArtCollage: React.FC<Props> = ({ playlist, accentColor }) => {
-  const { covers, hasCustomHero, layoutVariant } = useMemo(
-    () => selectUniqueCollageCovers(playlist),
-    [playlist.id, playlist.name, playlist.coverUrl, playlist.tracks]
-  );
+  const { covers, hasCustomHero, layoutVariant } = useMemo(() => {
+    const sel = selectUniqueCollageCovers(playlist);
+    return {
+      ...sel,
+      covers: sel.covers.map((u) =>
+        applyResponsiveArtworkSize(u, 600, { preferWebp: true, upgradeSaavnSmall: true }) || u
+      )
+    };
+  }, [playlist.id, playlist.name, playlist.coverUrl, playlist.tracks]);
 
   const preset = COLLAGE_PRESETS[layoutVariant] || COLLAGE_PRESETS[0];
 

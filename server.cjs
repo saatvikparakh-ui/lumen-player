@@ -683,6 +683,29 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Lightweight Zero-Permission IP/Header Region Detection
+  if (pathname === '/api/region/detect') {
+    const rawCountry =
+      req.headers['x-vercel-ip-country'] ||
+      req.headers['cf-ipcountry'] ||
+      req.headers['x-country-code'] ||
+      '';
+    const rawRegion =
+      req.headers['x-vercel-ip-country-region'] ||
+      req.headers['cf-region-code'] ||
+      '';
+    const acceptLang = String(req.headers['accept-language'] || '');
+    const countryCode = /^[A-Z]{2}$/i.test(String(rawCountry).trim())
+      ? String(rawCountry).trim().toUpperCase()
+      : null;
+    const regionCode = /^[A-Z0-9]{1,3}$/i.test(String(rawRegion).trim())
+      ? String(rawRegion).trim().toUpperCase()
+      : null;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=3600' });
+    res.end(JSON.stringify({ countryCode, regionCode, acceptLanguage: acceptLang.slice(0, 64) }));
+    return;
+  }
+
   // Self-Hosted OTA Manifest Endpoint (Render fallback for GitHub Releases)
   if (pathname === '/api/ota/manifest') {
     const manifestPath = path.join(__dirname, 'ota-manifest.json');
@@ -3534,16 +3557,16 @@ const server = http.createServer(async (req, res) => {
       <img src="/favicon.png" alt="Lumen Icon" onerror="this.src='/favicon.ico'" />
     </div>
     <h1>Lumen Hi-Fi Music</h1>
-    <p class="sub">Direct Downloads • Mobile & Desktop</p>
+    <p class="sub">Direct Downloads • Mobile & Desktop (Latest)</p>
 
     <div class="btn-group">
       <a href="/download/apk" class="btn btn-android">
-        <span>📱 Download Android APK</span>
+        <span>📱 Download Latest Android APK</span>
         <span class="badge">Mobile App</span>
       </a>
 
       <a href="/download/windows" class="btn btn-windows">
-        <span>💻 Download Windows App (.exe)</span>
+        <span>💻 Download Latest Windows App (.exe)</span>
         <span class="badge">Standalone App</span>
       </a>
 
@@ -3666,6 +3689,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/download/apk' || pathname === '/api/download/apk' || pathname === '/Lumen.apk') {
+    const releaseApkUrl = 'https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen.apk';
+    if (process.env.RENDER) {
+      res.writeHead(302, { 'Location': releaseApkUrl, 'Cache-Control': 'no-cache' });
+      res.end();
+      return;
+    }
     const candidatePaths = [
       path.join(__dirname, 'ota-live/Lumen.apk'),
       path.join(__dirname, 'android/app/build/outputs/apk/debug/app-debug.apk'),
@@ -3693,7 +3722,6 @@ const server = http.createServer(async (req, res) => {
       fs.createReadStream(foundApk).pipe(res);
       return;
     } else {
-      const releaseApkUrl = 'https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk';
       res.writeHead(302, { 'Location': releaseApkUrl, 'Cache-Control': 'no-cache' });
       res.end();
       return;

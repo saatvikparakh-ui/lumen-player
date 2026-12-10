@@ -140,14 +140,27 @@ export const App: React.FC = () => {
   const [activeStage, setActiveStage] = useState<'album' | 'lyrics'>('album');
   const [isTasteModalOpen, setIsTasteModalOpen] = useState(false);
   const [isAudioLabOpen, setIsAudioLabOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(() => {
+    try {
+      return typeof window !== 'undefined' && /^\/download\/?$/i.test(window.location.pathname);
+    } catch (_) {
+      return false;
+    }
+  });
   const [releaseGuideMode, setReleaseGuideMode] = useState<LaunchGuideMode>(() =>
     determineLaunchGuideMode(BUILTIN_APP_VERSION)
   );
   const [isRatedSongsOpen, setIsRatedSongsOpen] = useState(false);
   const [playlistOpenMode, setPlaylistOpenMode] = useState<'hub' | 'detail'>('hub');
   const [healedAppBackdropUrl, setHealedAppBackdropUrl] = useState<string | null>(null);
-  const [settingsTab, setSettingsTab] = useState<'playback' | 'taste' | 'eq' | 'stats' | 'account'>('playback');
+  const [settingsTab, setSettingsTab] = useState<'playback' | 'taste' | 'eq' | 'stats' | 'account'>(() => {
+    try {
+      if (typeof window !== 'undefined' && /^\/download\/?$/i.test(window.location.pathname)) {
+        return 'account';
+      }
+    } catch (_) {}
+    return 'playback';
+  });
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [addToPlaylistTrack, setAddToPlaylistTrack] = useState<Track | null>(null);
   const [isPlaylistSubModalOpen, setIsPlaylistSubModalOpen] = useState(false);
@@ -1703,10 +1716,11 @@ export const App: React.FC = () => {
       {/* FIRST-TIME NEW ACCOUNT TASTE ONBOARDING MODAL */}
       <TasteOnboardingModal
         isOpen={Boolean(
-          currentUser && 
-          !currentUser.isGuest && 
-          !currentUser.hasCompletedOnboarding && 
-          (PreferenceService.getPreferences()?.favoriteArtists?.length || 0) < 3
+          currentUser &&
+          !currentUser.isGuest &&
+          !currentUser.hasCompletedOnboarding &&
+          (!PreferenceService.hasExplicitUserArtistSelection() ||
+            (PreferenceService.getPreferences()?.favoriteArtists?.length || 0) < 3)
         )}
         onComplete={() => {
           if (currentUser) {

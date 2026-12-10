@@ -9,8 +9,9 @@ import {
 } from '../../utils/artwork';
 import {
   LumenArtworkManager,
-  computeResponsiveArtworkSize,
-  applyResponsiveArtworkSize
+  applyResponsiveArtworkSize,
+  computeCrispArtworkTier,
+  normalizeAlbumCacheKey
 } from '../../services/network/artworkManager';
 
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
   artist?: string;
   album?: string;
   size?: number;
+  isHero?: boolean;
   style?: React.CSSProperties;
   loading?: 'lazy' | 'eager';
   onResolved?: (url: string) => void;
@@ -34,34 +36,54 @@ export const CoverImage: React.FC<Props> = ({
   artist,
   album,
   size = 600,
+  isHero,
   style,
   loading = 'lazy',
   onResolved
 }) => {
   // Fallback stages:
-  // 0: High-res primary URL
-  // 1: Low-res thumbnail (100x100)
+  // 0: Crisp WebP/JPEG unified tier (360px / 600px) with album-level cache reuse
+  // 1: Downgraded crisp JPG (360px -> 150px only if higher fails)
   // 2: Client-side iTunes search by title + artist
   // 3: Gradient placeholder with initials (failsafe)
-  const effectiveSize = computeResponsiveArtworkSize(size, className);
+  const heroFlag = isHero ?? (size >= 550);
+  const initialResolved = LumenArtworkManager.resolveCrispArtworkUrl(getArtworkUrl(src, 600), {
+    requestedSize: size,
+    className,
+    artist,
+    album,
+    title,
+    isHero: heroFlag
+  });
+  const effectiveSize = initialResolved.px;
   const [stage, setStage] = useState<number>(0);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(() => {
     const canonical = getVerifiedCanonicalCover(title, artist, album, effectiveSize);
-    if (canonical) return applyResponsiveArtworkSize(canonical, effectiveSize);
-    return applyResponsiveArtworkSize(getArtworkUrl(src, effectiveSize), effectiveSize);
+    if (canonical) {
+      return applyResponsiveArtworkSize(canonical, effectiveSize, { preferWebp: true, upgradeSaavnSmall: true });
+    }
+    return initialResolved.url;
   });
   const [hasAttemptedHeal, setHasAttemptedHeal] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
-    const targetPx = computeResponsiveArtworkSize(size, className);
-    const cacheKey = `${(artist || '').toLowerCase()}::${(title || '').toLowerCase()}::${targetPx}`;
+    const targetPx = computeCrispArtworkTier({
+      requestedSize: size,
+      className,
+      artist,
+      album,
+      title,
+      isHero: heroFlag
+    });
+    const albumOrTrackKey = normalizeAlbumCacheKey(artist, album, title) || `${(artist || '').toLowerCase()}::${(title || '').toLowerCase()}`;
+    const cacheKey = `${albumOrTrackKey}::${targetPx}`;
 
     // 1. Always prefer verified official studio album covers
     const canonical = getVerifiedCanonicalCover(title, artist, album, targetPx);
     if (canonical) {
-      const sized = applyResponsiveArtworkSize(canonical, targetPx) || canonical;
-      LumenArtworkManager.rememberArtwork(cacheKey, sized, targetPx);
+      const sized = applyResponsiveArtworkSize(canonical, targetPx, { preferWebp: true, upgradeSaavnSmall: true }) || canonical;
+      LumenArtworkManager.rememberArtwork(cacheKey, sized, targetPx, { artist, album, title });
       setResolvedUrl(sized);
       setStage(0);
       if (sized !== src) {
@@ -70,25 +92,36 @@ export const CoverImage: React.FC<Props> = ({
       return;
     }
 
-    const formatted = applyResponsiveArtworkSize(getArtworkUrl(src, targetPx), targetPx);
+    // 2. Check album-shared / upward cache BEFORE making any different-size CDN request
+    const sharedBetter = LumenArtworkManager.getBestCachedForAlbum(artist, album, title, targetPx);
+    if (sharedBetter && !isSuspectArtworkUrl(sharedBetter)) {
+      setResolvedUrl(sharedBetter);
+      setStage(0);
+      return;
+    }
 
-    // 2. If src is valid and NOT a suspect mood-compilation/karaoke URL, render immediately
+    const formatted = applyResponsiveArtworkSize(getArtworkUrl(src, targetPx), targetPx, {
+      preferWebp: true,
+      upgradeSaavnSmall: true
+    });
+
+    // 3. If src is valid and NOT a suspect mood-compilation/karaoke URL, render immediately
     if (formatted && !isSuspectArtworkUrl(formatted)) {
-      LumenArtworkManager.rememberArtwork(cacheKey, formatted, targetPx);
+      LumenArtworkManager.rememberArtwork(cacheKey, formatted, targetPx, { artist, album, title });
       setResolvedUrl(formatted);
       setStage(0);
       setHasAttemptedHeal(false);
       return;
     }
 
-    // 3. Respect Data Saver / offline: skip speculative remote healing if we already have a usable cover
+    // 4. Respect Data Saver / offline: skip speculative remote healing if we already have a usable cover
     if (formatted && LumenArtworkManager.shouldSkipSpeculativeHeal()) {
       setResolvedUrl(formatted);
       setStage(0);
       return;
     }
 
-    // 4. Check memory artwork cache before hitting remote iTunes search
+    // 5. Check memory artwork cache before hitting remote iTunes search
     const cached = LumenArtworkManager.getCachedArtwork(cacheKey);
     if (cached) {
       setResolvedUrl(cached);
@@ -96,14 +129,15 @@ export const CoverImage: React.FC<Props> = ({
       return;
     }
 
-    // 5. When src is missing or suspect, heal on-demand (skipped when offline)
+    // 6. When src is missing or suspect, heal on-demand (skipped when offline)
     if (title && artist && title !== 'Unknown Title' && !LumenArtworkManager.shouldSkipSpeculativeHeal()) {
       setResolvedUrl(formatted || null);
       setStage(formatted ? 0 : 2);
       fetchItunesCover(title, artist, album).then((healed) => {
         if (isMounted && healed) {
-          const sizedHeal = applyResponsiveArtworkSize(healed, targetPx) || healed;
-          LumenArtworkManager.rememberArtwork(cacheKey, sizedHeal, targetPx);
+          const sizedHeal =
+            applyResponsiveArtworkSize(healed, targetPx, { preferWebp: true, upgradeSaavnSmall: true }) || healed;
+          LumenArtworkManager.rememberArtwork(cacheKey, sizedHeal, targetPx, { artist, album, title });
           setResolvedUrl(sizedHeal);
           setStage(0);
           onResolved?.(sizedHeal);
@@ -123,18 +157,34 @@ export const CoverImage: React.FC<Props> = ({
     return () => {
       isMounted = false;
     };
-  }, [src, size, title, artist, album]);
+  }, [src, size, heroFlag, title, artist, album]);
 
   const handleError = async () => {
+    if (resolvedUrl && /\.webp(\?|$)/i.test(resolvedUrl)) {
+      // Fallback cleanly to standard .jpg at the same resolution before downgrading pixels
+      const jpgFallback = LumenArtworkManager.markWebpUnsupported(resolvedUrl);
+      if (jpgFallback !== resolvedUrl) {
+        setResolvedUrl(jpgFallback);
+        return;
+      }
+    }
+
     if (stage === 0) {
-      // Step 1: Try smaller size if iTunes URL
+      // Try crisp 360px JPG fallback first instead of jumping straight to blurry 100px
       if (resolvedUrl && resolvedUrl.includes('mzstatic.com')) {
-        const smaller = getArtworkUrl(resolvedUrl, 100);
-        if (smaller && smaller !== resolvedUrl) {
+        const midRes = getArtworkUrl(resolvedUrl, 360);
+        if (midRes && midRes !== resolvedUrl) {
           setStage(1);
-          setResolvedUrl(smaller);
+          setResolvedUrl(midRes);
           return;
         }
+      }
+    } else if (stage === 1 && resolvedUrl && resolvedUrl.includes('mzstatic.com')) {
+      const compactRes = getArtworkUrl(resolvedUrl, 150);
+      if (compactRes && compactRes !== resolvedUrl) {
+        setStage(2);
+        setResolvedUrl(compactRes);
+        return;
       }
     }
 
@@ -145,9 +195,10 @@ export const CoverImage: React.FC<Props> = ({
       try {
         const healed = await fetchItunesCover(title, artist, album);
         if (healed && healed !== resolvedUrl) {
-          setResolvedUrl(healed);
+          const sizedHeal = applyResponsiveArtworkSize(healed, effectiveSize, { preferWebp: true, upgradeSaavnSmall: true }) || healed;
+          setResolvedUrl(sizedHeal);
           setStage(0);
-          onResolved?.(healed);
+          onResolved?.(sizedHeal);
           return;
         }
       } catch (_) {}
@@ -195,6 +246,7 @@ export const CoverImage: React.FC<Props> = ({
       className={className}
       style={style}
       loading={loading}
+      decoding="async"
       onError={handleError}
     />
   );

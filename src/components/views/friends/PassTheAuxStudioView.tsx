@@ -24,7 +24,8 @@ import {
   Volume2,
   ListMusic,
   Heart,
-  Shuffle
+  Shuffle,
+  SkipForward
 } from 'lucide-react';
 import { Track, CustomPlaylist } from '../../../types/music';
 import { AppUser } from '../../../services/firebaseAuthService';
@@ -136,7 +137,7 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const lastAppliedPlaybackSeqRef = useRef<number>(0);
 
-  // Subscribe to real-time session updates
+  // Subscribe to real-time session updates and ensure current participant is marked accepted
   useEffect(() => {
     const activeId = sessionId || session?.id || initialSession?.id;
     if (!activeId) return;
@@ -145,8 +146,17 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
       if (live) setSession(live);
     });
 
+    if (currentUser) {
+      const me = session?.participants?.find(p => p.userId === currentUser.uid);
+      if (!me || me.invitationStatus !== 'accepted') {
+        AuxService.joinSession(activeId, currentUser, session).then((res) => {
+          if (res.session) setSession(res.session);
+        }).catch(() => {});
+      }
+    }
+
     return () => unsub();
-  }, [sessionId, session?.id, initialSession?.id]);
+  }, [sessionId, session?.id, initialSession?.id, currentUser?.uid]);
 
   // Spotify Jam-style real-time Listen Together sync:
   // When another participant presses Play, Pause, Shuffle, or picks a song, sync this device automatically!
@@ -179,10 +189,16 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
     if (!targetItem) return;
 
     const activeTrack = AudioEngine.getCurrentTrack();
-    const isSameTrack = activeTrack && activeTrack.id === targetItem.track.id;
+    const isSameTrack =
+      activeTrack &&
+      (activeTrack.id === targetItem.track.id ||
+        (activeTrack.title?.toLowerCase() === targetItem.track.title?.toLowerCase() &&
+          activeTrack.artist?.toLowerCase() === targetItem.track.artist?.toLowerCase()));
 
     if (!isSameTrack) {
-      AudioEngine.playTrack(targetItem.track, orderedTracks).catch(() => {});
+      AudioEngine.playTrack(targetItem.track, orderedTracks).catch(() => {
+        showToast(`Synced "${targetItem.track.title}" — tap Play if audio paused by browser`);
+      });
       const elapsedSec = Math.max(0, (Date.now() - ps.updatedAt) / 1000);
       const targetPos = ps.positionSec + elapsedSec;
       if (targetPos > 2.5 && targetPos < (targetItem.track.duration || 300) - 3) {
@@ -196,6 +212,11 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
       AudioEngine.syncContextQueue(orderedTracks, 0);
       showToast('Jam Sync: Queue shuffled by friend');
     } else if (!AudioEngine.isPlaying()) {
+      const elapsedSec = Math.max(0, (Date.now() - ps.updatedAt) / 1000);
+      const targetPos = ps.positionSec + elapsedSec;
+      if (targetPos > 1.5 && targetPos < (targetItem.track.duration || 300) - 3) {
+        try { AudioEngine.seek(targetPos); } catch (_) {}
+      }
       AudioEngine.resume();
     }
   }, [session?.playbackState?.sequence, session?.id, currentUser?.uid]);
@@ -605,18 +626,48 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="flex items-center shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (currentTrack?.id === activeItem.track.id && onTogglePlay) {
+                onClick={async () => {
+                  WatchSoundService.playTick(1.1);
+                  const isCurrentlyThisTrack = currentTrack?.id === activeItem.track.id;
+                  const nextPlaying = isCurrentlyThisTrack ? !isPlaying : true;
+                  const currentPos = isCurrentlyThisTrack ? AudioEngine.getCurrentTime() : 0;
+
+                  if (isCurrentlyThisTrack && onTogglePlay) {
                     onTogglePlay();
                   } else {
-                    onPlayTrack(activeItem.track);
+                    const orderedTracks = [
+                      activeItem.track,
+                      ...pendingItems.sort((a, b) => a.position - b.position).map(q => q.track)
+                    ];
+                    AudioEngine.playTrack(activeItem.track, orderedTracks).catch(() => {
+                      onPlayTrack(activeItem.track);
+                    });
+                  }
+
+                  if (session) {
+                    const res = await AuxService.syncPlaybackState(
+                      session,
+                      currentUser?.uid || session.hostUserId,
+                      {
+                        itemId: activeItem.id,
+                        isPlaying: nextPlaying,
+                        positionSec: currentPos
+                      }
+                    );
+                    if (res.session) {
+                      if (res.session.playbackState?.sequence) {
+                        lastAppliedPlaybackSeqRef.current = res.session.playbackState.sequence;
+                      }
+                      setSession(res.session);
+                    }
+                    showToast(nextPlaying ? `Synced Play: "${activeItem.track.title}"` : 'Synced Pause');
                   }
                 }}
                 className="w-11 h-11 rounded-full bg-white text-black hover:bg-white/90 active:scale-95 transition-all flex items-center justify-center shadow-lg cursor-pointer"
-                title={isPlaying && currentTrack?.id === activeItem.track.id ? 'Pause room track' : 'Play room track'}
+                title={isPlaying && currentTrack?.id === activeItem.track.id ? 'Pause room track (synced)' : 'Play room track (synced)'}
                 aria-label={isPlaying && currentTrack?.id === activeItem.track.id ? 'Pause room track' : 'Play room track'}
               >
                 {isPlaying && currentTrack?.id === activeItem.track.id ? (
@@ -625,6 +676,18 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
                   <Play className="w-5 h-5 fill-black ml-0.5" />
                 )}
               </button>
+
+              {pendingItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handlePlayQueueItem(pendingItems[0])}
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+                  title="Skip to next track (synced)"
+                  aria-label="Skip to next track"
+                >
+                  <SkipForward className="w-4 h-4 fill-white" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -668,9 +731,10 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {pendingItems.length >= 2 && (isHost || session.settings.canReorder) && (
+            {(isHost || session.mode === 'open_queue' || session.settings.canReorder) && (
               <button
                 type="button"
+                disabled={pendingItems.length < 2}
                 onClick={async () => {
                   if (!session || !currentUser) return;
                   WatchSoundService.playTick(1.15);
@@ -692,7 +756,8 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
                     showToast(res.error);
                   }
                 }}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-lumen-cyan active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-35 border border-white/15 text-[11px] font-bold text-lumen-cyan active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                title={pendingItems.length < 2 ? 'Add at least 2 queued songs to shuffle' : 'Shuffle Shared Queue for everyone'}
               >
                 <Shuffle className="w-3 h-3" />
                 <span>Shuffle</span>

@@ -3,6 +3,7 @@ import { Music } from 'lucide-react';
 import { Track } from '../../types/music';
 import { CoverImage } from './CoverImage';
 import { getVerifiedCanonicalCover } from '../../utils/artwork';
+import { LumenArtworkManager } from '../../services/network/artworkManager';
 
 interface Props {
   coverUrl?: string | null;
@@ -51,11 +52,20 @@ export const PlaylistArtwork: React.FC<Props> = ({
     );
   }
 
-  // 2. Collect unique valid artwork URLs from tracks (applying canonical studio-album healing)
+  // 2. Collect unique valid artwork URLs from tracks (applying canonical healing & crisp zero-waste tiering)
   const uniqueArts: string[] = [];
   const seen = new Set<string>();
+  const targetTier = size >= 300 ? 600 : 360;
   for (const t of tracks) {
-    const resolvedArt = getVerifiedCanonicalCover(t.title, t.artist, t.album, size) || t.artworkUrl;
+    const rawArt = getVerifiedCanonicalCover(t.title, t.artist, t.album, targetTier) || t.artworkUrl;
+    if (!rawArt) continue;
+    const { url: resolvedArt } = LumenArtworkManager.resolveCrispArtworkUrl(rawArt, {
+      requestedSize: targetTier,
+      artist: t.artist,
+      album: t.album,
+      title: t.title,
+      isHero: size >= 300
+    });
     if (resolvedArt && !seen.has(resolvedArt)) {
       seen.add(resolvedArt);
       uniqueArts.push(resolvedArt);

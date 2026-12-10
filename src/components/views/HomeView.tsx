@@ -163,7 +163,7 @@ export const HomeView: React.FC<Props> = ({
               >
                 <div className="relative aspect-square rounded-lg overflow-hidden bg-lumen-surface mb-3 border border-lumen-borderSubtle">
                   {album.artworkUrl ? (
-                    <img src={album.artworkUrl} alt={album.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                    <img src={album.artworkUrl} alt={album.title} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-lumen-textDim">
                       <Music2 className="w-8 h-8 opacity-40 text-lumen-cyan" />

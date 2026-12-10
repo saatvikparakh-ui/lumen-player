@@ -744,7 +744,8 @@ class SupabaseServiceClass {
       this.broadcastToChannel(ch, 'aux:session_update', session).catch(() => {});
     });
 
-    // 2. Persist snapshot in Supabase `song_shares` table so late joiners & flaky networks always converge
+    // 2. Persist snapshot in Supabase `song_shares` table strictly using existing columns
+    // (`playlist` holds the full AuxSession JSONB; `song` holds lightweight room metadata)
     try {
       await client.from('song_shares').upsert(
         {
@@ -753,11 +754,15 @@ class SupabaseServiceClass {
           sender_username: session.hostUsername || 'host',
           sender_display_name: session.hostDisplayName || 'Host',
           recipient_id: session.id,
-          recipient_username: session.id,
+          song: {
+            auxRoomId: session.id,
+            version: Number(session.version || 1),
+            updatedAt: Number(session.updatedAt || Date.now()),
+            queueCount: Array.isArray(session.queue) ? session.queue.length : 0
+          },
+          playlist: session,
           type: 'aux_room',
-          session_id: session.id,
-          session_title: session.title || 'Pass the Aux',
-          session,
+          message: session.title || 'Pass the Aux',
           read: true,
           created_at: new Date(session.updatedAt || Date.now()).toISOString()
         },
@@ -779,14 +784,42 @@ class SupabaseServiceClass {
     try {
       const { data, error } = await client
         .from('song_shares')
-        .select('session')
+        .select('playlist, song')
         .eq('id', `aux_room_${sessionId}`)
         .maybeSingle();
       if (error || !data) return null;
-      return (data as any).session || null;
+      const row: any = data;
+      return row.playlist?.id === sessionId ? row.playlist : (row.song?.session || row.playlist || null);
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Subscribes to Postgres row changes on `song_shares` for this Aux room so queue/play changes
+   * converge reliably even when broadcast WebSockets reconnect on mobile networks.
+   */
+  public subscribeToAuxRoomDb(sessionId: string, onSession: (session: any) => void): () => void {
+    if (!sessionId) return () => {};
+    const client = this.getClient();
+    if (!client) return () => {};
+    const ch = client
+      .channel(`db-aux-room:${sessionId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'song_shares', filter: `id=eq.aux_room_${sessionId}` },
+        (payload) => {
+          const row: any = payload?.new;
+          const sess = row?.playlist || row?.song?.session || null;
+          if (sess && sess.id === sessionId) {
+            onSession(sess);
+          }
+        }
+      )
+      .subscribe();
+    return () => {
+      try { ch.unsubscribe(); } catch (_) {}
+    };
   }
 
   // =========================================================================
@@ -819,10 +852,23 @@ class SupabaseServiceClass {
         this.broadcastToChannel(chName, 'share:new', fullShare).catch(() => {});
       });
 
-      // 2. Non-blocking persist in database for offline delivery (timeout 1200ms)
+      // 2. Non-blocking persist in database strictly using valid `song_shares` columns
+      const dbRow: any = {
+        id,
+        sender_id: fullShare.sender_id,
+        sender_username: fullShare.sender_username || null,
+        sender_display_name: fullShare.sender_display_name || null,
+        recipient_id: fullShare.recipient_id,
+        song: fullShare.song || ((fullShare as any).sessionId ? { auxSessionId: (fullShare as any).sessionId, auxTitle: (fullShare as any).sessionTitle || null } : null),
+        playlist: (fullShare as any).session || fullShare.playlist || null,
+        type: fullShare.type || 'song',
+        message: fullShare.message || null,
+        read: false,
+        created_at: fullShare.created_at
+      };
       Promise.race([
-        client.from('song_shares').insert(fullShare),
-        new Promise(res => setTimeout(res, 1200))
+        client.from('song_shares').upsert(dbRow, { onConflict: 'id' }),
+        new Promise(res => setTimeout(res, 1500))
       ]).catch(() => {});
     }
 
@@ -897,11 +943,23 @@ class SupabaseServiceClass {
 
       if (error || !data) return [];
 
-      // Filter for recipient matching uid, username, or @username
-      return (data as SupabaseSongShare[]).filter(s => {
-        const recip = (s.recipient_id || '').toLowerCase().trim();
-        return identifiers.some(id => recip === id || recip === `@${id}`);
-      });
+      // Filter for recipient matching uid, username, or @username and hydrate Aux invites stored in playlist column
+      return (data as SupabaseSongShare[])
+        .filter(s => {
+          const recip = (s.recipient_id || '').toLowerCase().trim();
+          return identifiers.some(id => recip === id || recip === `@${id}`);
+        })
+        .map(s => {
+          if ((s.type === 'aux_invite' || s.type === 'circle_radio_invite') && !s.session && (s.playlist as any)?.id) {
+            return {
+              ...s,
+              session: s.playlist,
+              sessionId: (s.playlist as any).id,
+              sessionTitle: (s.playlist as any).title
+            };
+          }
+          return s;
+        });
     } catch (e) {
       console.warn('[SupabaseService] getReceivedShares error:', e);
       return [];

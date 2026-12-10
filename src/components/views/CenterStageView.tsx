@@ -359,6 +359,7 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
                 artist={currentTrack.artist}
                 album={currentTrack.album}
                 size={800}
+                isHero
                 className="w-full h-full object-cover"
                 onResolved={(healedUrl) => {
                   if (currentTrack && (!currentTrack.artworkUrl || currentTrack.artworkUrl !== healedUrl)) {

@@ -278,6 +278,7 @@ export class AuxService {
     callback: (session: AuxSession | null) => void
   ): () => void {
     let active = true;
+    let currentBest: AuxSession | null = null;
     let highestVersion = 0;
     let highestUpdatedAt = 0;
 
@@ -285,9 +286,25 @@ export class AuxService {
       if (!active || !incoming || incoming.id !== sessionId) return;
       const ver = Number(incoming.version || 0);
       const upd = Number(incoming.updatedAt || 0);
+      const inQueueLen = Array.isArray(incoming.queue) ? incoming.queue.length : 0;
+      const curQueueLen = Array.isArray(currentBest?.queue) ? currentBest.queue.length : 0;
+
+      // Guard against stale/empty invite snapshots clobbering a populated queue
       if (ver < highestVersion && upd <= highestUpdatedAt) return;
+      if (ver === highestVersion && upd < highestUpdatedAt) return;
+      if (curQueueLen > 0 && inQueueLen === 0 && ver <= highestVersion + 1 && !incoming.events?.some(e => e.eventType === 'track_removed')) {
+        // Merge only participant acceptances without wiping queue
+        if (currentBest) {
+          const mergedParticipants = this.mergeParticipants(currentBest.participants, incoming.participants);
+          currentBest = { ...currentBest, participants: mergedParticipants };
+          callback(currentBest);
+        }
+        return;
+      }
+
       highestVersion = Math.max(highestVersion, ver);
       highestUpdatedAt = Math.max(highestUpdatedAt, upd);
+      currentBest = incoming;
       try {
         localStorage.setItem(`${this.ACTIVE_ROOM_KEY}_${sessionId}`, JSON.stringify(incoming));
         const all = this.getLocalSessions();
@@ -328,12 +345,19 @@ export class AuxService {
       }
     } catch (_) {}
 
-    // 3. Immediate persisted fetch from Supabase Postgres + Firestore so late joiners see every added track
+    // 3. Immediate persisted fetch from BOTH Supabase Postgres & Firestore so late joiners see every added track
     SupabaseService.fetchAuxRoomState(sessionId)
       .then((remote) => { if (remote) emitIfNewer(remote as AuxSession); })
       .catch(() => {});
 
-    // 4. Lightweight 4s safety sync poll while room is open (recovers from dropped mobile WebSocket packets)
+    let supaDbUnsub = () => {};
+    try {
+      supaDbUnsub = SupabaseService.subscribeToAuxRoomDb(sessionId, (remote) => {
+        if (remote) emitIfNewer(remote as AuxSession);
+      });
+    } catch (_) {}
+
+    // 4. Lightweight 2.5s safety sync poll while room is open (recovers from dropped mobile WebSocket packets)
     const pollTimer = typeof window !== 'undefined'
       ? window.setInterval(() => {
           if (!active || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
@@ -341,15 +365,23 @@ export class AuxService {
           SupabaseService.fetchAuxRoomState(sessionId)
             .then((remote) => { if (remote) emitIfNewer(remote as AuxSession); })
             .catch(() => {});
-        }, 4000)
+        }, 2500)
       : null;
 
-    // 5. Firestore fallback listener
+    // 5. Firestore fallback + immediate direct fetch listener
     let firestoreUnsub = () => {};
     try {
       const db = (FirestoreService as any).getDb?.();
       if (db) {
         const roomRef = doc(db, 'shares', `aux_room_${sessionId}`);
+        getDoc(roomRef)
+          .then((snap) => {
+            if (snap.exists()) {
+              const d = snap.data();
+              emitIfNewer((d.session || d) as AuxSession);
+            }
+          })
+          .catch(() => {});
         firestoreUnsub = onSnapshot(roomRef, (snapshot) => {
           if (snapshot.exists()) {
             const data = snapshot.data();
@@ -365,6 +397,7 @@ export class AuxService {
     return () => {
       active = false;
       if (pollTimer !== null) clearInterval(pollTimer);
+      supaDbUnsub();
       firestoreUnsub();
     };
   }
@@ -680,6 +713,24 @@ export class AuxService {
     return { success: true, session: updatedSession };
   }
 
+  private static mergeParticipants(
+    primary: AuxParticipant[],
+    secondary: AuxParticipant[]
+  ): AuxParticipant[] {
+    const map = new Map<string, AuxParticipant>();
+    for (const p of primary || []) {
+      if (p?.userId) map.set(p.userId, p);
+    }
+    for (const p of secondary || []) {
+      if (!p?.userId) continue;
+      const existing = map.get(p.userId);
+      if (!existing || (existing.invitationStatus === 'invited' && p.invitationStatus === 'accepted')) {
+        map.set(p.userId, p);
+      }
+    }
+    return Array.from(map.values());
+  }
+
   /**
    * Shuffles all pending tracks in the shared Aux queue and syncs live to all room participants
    */
@@ -688,7 +739,8 @@ export class AuxService {
     user: AppUser
   ): Promise<{ success: boolean; session?: AuxSession; error?: string }> {
     const isHost = session.hostUserId === user.uid;
-    if (!session.settings.canReorder && !isHost) {
+    const canShuffle = isHost || session.mode === 'open_queue' || session.settings.canReorder;
+    if (!canShuffle) {
       return { success: false, error: 'Only the host can shuffle the queue in this mode' };
     }
 
@@ -1100,35 +1152,52 @@ export class AuxService {
     user: AppUser,
     preloadedSession?: AuxSession | null
   ): Promise<{ success: boolean; session?: AuxSession; error?: string }> {
-    // 1. Fetch from preloaded, local cache or cloud
-    let session: AuxSession | null = preloadedSession || null;
-    if (!session) {
-      try {
-        const cached = localStorage.getItem(`${this.ACTIVE_ROOM_KEY}_${sessionId}`);
-        if (cached) session = JSON.parse(cached);
-      } catch (_) {}
-    }
+    // 1. ALWAYS race Supabase + Firestore remote room state FIRST so late joiners never overwrite
+    //    host's queued songs with an old empty invite snapshot!
+    const candidates: AuxSession[] = [];
+    if (preloadedSession) candidates.push(preloadedSession);
+    try {
+      const cached = localStorage.getItem(`${this.ACTIVE_ROOM_KEY}_${sessionId}`);
+      if (cached) candidates.push(JSON.parse(cached));
+    } catch (_) {}
+    const local = this.getLocalSessions().find(s => s.id === sessionId);
+    if (local) candidates.push(local);
 
-    if (!session) {
-      const local = this.getLocalSessions().find(s => s.id === sessionId);
-      if (local) session = local;
-    }
-
-    if (!session) {
-      try {
+    const [supaRes, fsRes] = await Promise.allSettled([
+      Promise.race([
+        SupabaseService.fetchAuxRoomState(sessionId),
+        new Promise<null>((res) => setTimeout(() => res(null), 2200))
+      ]),
+      (async () => {
         const db = (FirestoreService as any).getDb?.();
-        if (db) {
-          const snap = await Promise.race([
-            getDoc(doc(db, 'shares', `aux_room_${sessionId}`)),
-            new Promise<null>((res) => setTimeout(() => res(null), 1500))
-          ]);
-          if (snap && snap.exists()) {
-            const data = snap.data();
-            session = data.session || data;
-          }
+        if (!db) return null;
+        const snap = await Promise.race([
+          getDoc(doc(db, 'shares', `aux_room_${sessionId}`)),
+          new Promise<null>((res) => setTimeout(() => res(null), 2200))
+        ]);
+        if (snap && snap.exists()) {
+          const data = snap.data();
+          return (data.session || data) as AuxSession;
         }
-      } catch (_) {}
+        return null;
+      })()
+    ]);
+
+    if (supaRes.status === 'fulfilled' && supaRes.value) {
+      candidates.push(supaRes.value as AuxSession);
     }
+    if (fsRes.status === 'fulfilled' && fsRes.value) {
+      candidates.push(fsRes.value as AuxSession);
+    }
+
+    // Pick authoritative candidate: prefer highest version & richest populated queue
+    let session: AuxSession | null = candidates.sort((a, b) => {
+      const qDiff = (b.queue?.length || 0) - (a.queue?.length || 0);
+      const vDiff = Number(b.version || 0) - Number(a.version || 0);
+      if (vDiff !== 0) return vDiff;
+      if (qDiff !== 0) return qDiff;
+      return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
+    })[0] || null;
 
     // 2. If still not found, construct an instant optimistic session so the user is never stuck loading
     if (!session) {

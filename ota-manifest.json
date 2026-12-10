@@ -1,25 +1,25 @@
 {
-  "appVersion": "2.5.0",
-  "webBundleVersion": "2.5.0",
-  "minNativeVersionCode": 25,
+  "appVersion": "2.6.0",
+  "webBundleVersion": "2.6.0",
+  "minNativeVersionCode": 26,
   "webBundleUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/lumen-web-bundle.zip",
   "webBundleFallbackUrl": "https://lumen-player.onrender.com/api/ota/web-bundle.zip",
-  "webBundleSha256": "566e66ba7fa71ebd86b1ea3b8a27e5c899eb0fa76b8145549245438fce622d3e",
+  "webBundleSha256": "df9b1a4c4a3171bd9d7046ff5dd73b0fb27d89b5811511cfc5e02c3a73b76c9b",
   "androidNative": {
-    "versionCode": 25,
-    "versionName": "2.5.0",
+    "versionCode": 26,
+    "versionName": "2.6.0",
     "apkUrl": "https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-live/Lumen.apk",
     "apkFallbackUrl": "https://lumen-player.onrender.com/download/apk",
-    "apkSha256": "acbca76e148beb397356aa5dae1afefe3aee5735412c23d280166fe2d57d6599",
-    "releaseNotes": "Lumen v2.5.0 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
+    "apkSha256": "5956af64d86c140c3175232352569f6321ead3b07114b2706a7388e9552b0b4d",
+    "releaseNotes": "Lumen v2.6.0 — Live Pass the Aux queue/shuffle/play-pause sync across devices, region-configured Taste Onboarding (Native + National + English), and 3x lighter WebP retina album covers."
   },
   "windows": {
-    "version": "2.5.0",
+    "version": "2.6.0",
     "installerUrl": "https://github.com/saatvikparakh-ui/lumen-player/releases/latest/download/Lumen-Setup.exe",
     "installerFallbackUrl": "https://lumen-player.onrender.com/download/windows",
-    "installerSha256": "4e9a8b6a708ede35ba6af2c50a207bac75ad63da86f67bf4fe48d8bae2fba14c",
-    "releaseNotes": "Lumen v2.5.0 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate)."
+    "installerSha256": "3ccb659f533c9c426227822da4e1a10342f48d24b6a042310dd91a449ab94a1f",
+    "releaseNotes": "Lumen v2.6.0 — Live Pass the Aux queue/shuffle/play-pause sync across devices, region-configured Taste Onboarding (Native + National + English), and 3x lighter WebP retina album covers."
   },
-  "releaseNotes": "Lumen v2.5.0 — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).",
-  "publishedAt": "2026-12-09T15:38:16.842Z"
+  "releaseNotes": "Lumen v2.6.0 — Live Pass the Aux queue/shuffle/play-pause sync across devices, region-configured Taste Onboarding (Native + National + English), and 3x lighter WebP retina album covers.",
+  "publishedAt": "2026-12-10T13:20:52.783Z"
 }

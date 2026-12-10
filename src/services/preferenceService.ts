@@ -1,6 +1,7 @@
-import { UserPreferences } from '../types/music';
+import type { UserPreferences } from '../types/music.ts';
 
 const STORAGE_KEY = 'lumen_user_preferences_v3';
+const CUSTOM_ARTISTS_SET_KEY = 'lumen_user_custom_artists_v1';
 
 export const POPULAR_GENRES = [
   'Pop',
@@ -60,12 +61,23 @@ export class PreferenceService {
     return this.prefs;
   }
 
-  static savePreferences(prefs: UserPreferences): void {
+  static savePreferences(prefs: UserPreferences, markExplicitArtistSelection: boolean = false): void {
     this.prefs = { ...prefs };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      if (markExplicitArtistSelection) {
+        localStorage.setItem(CUSTOM_ARTISTS_SET_KEY, 'true');
+      }
     } catch (err) {
       console.warn('Failed to save preferences to localStorage:', err);
+    }
+  }
+
+  static hasExplicitUserArtistSelection(): boolean {
+    try {
+      return localStorage.getItem(CUSTOM_ARTISTS_SET_KEY) === 'true';
+    } catch (_) {
+      return false;
     }
   }
 

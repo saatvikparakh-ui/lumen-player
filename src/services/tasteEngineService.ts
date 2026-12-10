@@ -13,6 +13,7 @@ import { ApiClient } from './apiClient';
 import { FirestoreService } from './firestoreService';
 import { FirebaseAuthService } from './firebaseAuthService';
 import { PreferenceService } from './preferenceService';
+import { RegionService } from './regionService';
 
 export interface ListeningEvent {
   id: string;
@@ -581,21 +582,30 @@ export class TasteEngineServiceClass {
     const taste = this.getTasteProfile();
     const topSeeds = taste.topArtists.slice(0, 5).map(a => a.artist);
     const userPrefArtists = PreferenceService.getPreferences()?.favoriteArtists || [];
+    const regionProfile = RegionService.getInstantProfile();
+    const regionCountry = regionProfile.countryCode || 'IN';
+    const regionalColdSeeds = RegionService.getRegionalSeedArtists(regionProfile);
 
-    // Fallback seed artists if cold start: check user curated preferences first, then diverse mix
-    const defaultSeeds = userPrefArtists.length > 0 
-      ? userPrefArtists 
-      : ['Tame Impala', 'Daft Punk', 'Gorillaz', 'SZA', 'Kendrick Lamar', 'Billie Eilish'];
+    // Fallback seed artists if cold start: check user curated preferences first, then regional Native/National/English blend
+    const defaultSeeds =
+      PreferenceService.hasExplicitUserArtistSelection() && userPrefArtists.length > 0
+        ? userPrefArtists
+        : regionalColdSeeds.length > 0
+          ? regionalColdSeeds
+          : ['Tame Impala', 'Daft Punk', 'Gorillaz', 'SZA', 'Kendrick Lamar', 'Billie Eilish'];
     const activeSeeds = topSeeds.length > 0 ? topSeeds : defaultSeeds;
 
     const seenTrackKeys = new Set<string>();
     const recordKey = (t: Track) => `${(t.artist || '').toLowerCase().trim()}::${(t.title || '').toLowerCase().trim()}`;
 
-    // 1. Combine user's top seed artists with kindred discovery partners and exploratory artists
-    const discoveryArtists = [
-      'Radiohead', 'Gorillaz', 'Daft Punk', 'Fleetwood Mac', 'Frank Ocean',
-      'Lana Del Rey', 'Khruangbin', 'Glass Animals', 'Dominic Fike', 'Two Door Cinema Club', 'Phoenix'
-    ];
+    // 1. Combine user's top seed artists with kindred discovery partners and regional/global exploratory artists
+    const discoveryArtists = Array.from(
+      new Set([
+        ...regionalColdSeeds,
+        'Radiohead', 'Gorillaz', 'Daft Punk', 'Fleetwood Mac', 'Frank Ocean',
+        'Lana Del Rey', 'Khruangbin', 'Glass Animals'
+      ])
+    );
     const nonUserArtists = discoveryArtists.filter(a => !activeSeeds.some((s: string) => s.toLowerCase() === a.toLowerCase()));
     const freshDiscovery = nonUserArtists.sort(() => 0.5 - Math.random()).slice(0, 2);
 
@@ -614,7 +624,7 @@ export class TasteEngineServiceClass {
 
     const candidateFetches = finalSeeds.map(async (artist) => {
       try {
-        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(artist)}&entity=song&limit=5`);
+        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(artist)}&entity=song&limit=5&country=${regionCountry}`);
         if (!res.ok) return [];
         const data = await res.json();
         return (data.results || []).map((item: any) => ({
@@ -625,7 +635,7 @@ export class TasteEngineServiceClass {
           albumArtist: item.artistName,
           genre: item.primaryGenreName || 'Pop',
           duration: Math.round((item.trackTimeMillis || 180000) / 1000),
-          artworkUrl: (item.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
+          artworkUrl: (item.artworkUrl100 || '').replace('100x100bb.jpg', '600x600bb.webp').replace('100x100bb', '600x600bb'),
           streamUrl: `/api/stream/resolve?title=${encodeURIComponent(item.trackName)}&artist=${encodeURIComponent(item.artistName)}`,
           hasArtwork: true,
           isStream: true,
@@ -648,14 +658,15 @@ export class TasteEngineServiceClass {
       }
     }
 
-    // 2. Verified Multi-Star Trending Releases (Strictly authentic chart headliners, diverse mix)
-    const trendingStars = ['The Weeknd', 'Kendrick Lamar', 'Taylor Swift', 'Travis Scott', 'Tame Impala', 'SZA', 'Arctic Monkeys', 'Billie Eilish', 'Post Malone', 'Sabrina Carpenter'];
+    // 2. Verified Regional + Global Trending Releases
+    const globalTrendStars = ['The Weeknd', 'Kendrick Lamar', 'Taylor Swift', 'Travis Scott', 'Tame Impala', 'SZA', 'Billie Eilish', 'Sabrina Carpenter'];
+    const trendingStars = Array.from(new Set([...regionalColdSeeds, ...globalTrendStars]));
     const shuffledStars = [...trendingStars].sort(() => 0.5 - Math.random()).slice(0, 4);
     const trendingPool: Track[] = [];
 
     const trendFetches = shuffledStars.map(async (star) => {
       try {
-        const trendRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(star)}&entity=song&limit=4`);
+        const trendRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(star)}&entity=song&limit=4&country=${regionCountry}`);
         if (!trendRes.ok) return [];
         const tData = await trendRes.json();
         return (tData.results || []).map((item: any) => ({
@@ -666,7 +677,7 @@ export class TasteEngineServiceClass {
           albumArtist: item.artistName,
           genre: item.primaryGenreName || 'Pop',
           duration: Math.round((item.trackTimeMillis || 180000) / 1000),
-          artworkUrl: (item.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
+          artworkUrl: (item.artworkUrl100 || '').replace('100x100bb.jpg', '600x600bb.webp').replace('100x100bb', '600x600bb'),
           streamUrl: `/api/stream/resolve?title=${encodeURIComponent(item.trackName)}&artist=${encodeURIComponent(item.artistName)}`,
           hasArtwork: true,
           isStream: true,

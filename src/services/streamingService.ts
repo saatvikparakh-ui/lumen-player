@@ -2,7 +2,8 @@ import { Track, StreamingCategory, ProviderConfig } from '../types/music';
 import { PreferenceService } from './preferenceService';
 import { ApiClient } from './apiClient';
 import { TasteEngineService } from './tasteEngineService';
-import { getArtworkUrl } from '../utils/artwork';
+import { applyResponsiveArtworkSize } from './network/artworkManager';
+import { RegionService } from './regionService';
 
 export const STREAM_CATEGORIES: StreamingCategory[] = [
   { id: 'trending', name: 'Global Hits', tag: 'trending', description: 'Top trending tracks and viral hits globally' },
@@ -44,7 +45,11 @@ export class StreamingService {
     const previewUrl = t.previewUrl || null;
     const externalUrl = t.trackViewUrl || null;
 
-    const formattedArtwork = getArtworkUrl(t.artworkUrl100 || t.artworkUrl, 600);
+    const formattedArtwork = applyResponsiveArtworkSize(
+      t.artworkUrl100 || t.artworkUrl,
+      600,
+      { preferWebp: true, upgradeSaavnSmall: true }
+    );
 
     return {
       id: String(t.trackId || t.id || `${artist}-${title}`),
@@ -121,7 +126,7 @@ export class StreamingService {
       return this.searchCache.get(trimmed)!;
     }
 
-    const country = (typeof localStorage !== 'undefined' ? localStorage.getItem('lumen_itunes_country') : null) || 'IN';
+    const country = RegionService.getInstantProfile().countryCode || 'IN';
 
     // 1. Race Direct iTunes + Direct JioSaavn in PARALLEL for sub-150ms universal search results!
     const combined: Track[] = [];

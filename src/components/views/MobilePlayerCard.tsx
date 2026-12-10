@@ -320,6 +320,7 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
                 album={currentTrack.album}
                 alt={currentTrack.title}
                 size={600}
+                isHero
                 loading="eager"
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                 onResolved={(healedUrl) => {

@@ -78,11 +78,22 @@ export interface Artist {
   trackCount: number;
 }
 
+export interface RegionPreferences {
+  countryCode: string;
+  countryName: string;
+  subRegionId?: string | null;
+  subRegionLabel?: string | null;
+  nativeLanguage: string;
+  nationalLanguage: string;
+  isEnglishPrimary?: boolean;
+}
+
 export interface UserPreferences {
   favoriteGenres: string[];
   favoriteArtists: string[];
   customBackdropUrl?: string | null;
   backdropMode?: 'persistent' | 'dynamic';
+  regionProfile?: RegionPreferences | null;
 }
 
 export interface CustomPlaylist {

@@ -31,6 +31,43 @@ export const STORAGE_KEY_LAST_SEEN_VERSION = 'lumen_whats_new_dismissed_version_
 export const STORAGE_KEY_WELCOME_SEEN = 'lumen_first_time_guide_dismissed_v1';
 
 export const APP_RELEASE_NOTES: Record<string, ReleaseNoteEntry> = {
+  '2.6.0': {
+    version: '2.6.0',
+    headline: 'Region Taste Onboarding, Crisp Artwork & Live Aux Jam Sync',
+    subtitle: 'First-sign-in artist selection in Native + National + English, 3x sharper WebP album covers with zero extra data, and instant multi-device Pass the Aux queue, shuffle, and play/pause sync.',
+    dateLabel: 'Version 2.6.0',
+    highlights: [
+      {
+        id: 'aux-jam-live-sync',
+        badge: 'FRIENDS SYNC',
+        title: 'Instant Pass the Aux Sync, Shuffle & Shared Play',
+        description:
+          'Queued songs, playlists, Shuffle order, and Play/Pause state now persist to Supabase & Firestore and sync live across Desktop, Mobile, and Web.',
+        whereToFind: 'Friends Hub → Pass the Aux',
+        actionLabel: 'Open Friends Hub',
+        actionType: 'open-friends',
+        accent: '#06b6d4'
+      },
+      {
+        id: 'crisp-webp-artwork',
+        badge: 'VISUAL UPGRADE',
+        title: 'Crisp Retina Album Covers Without Extra Data',
+        description:
+          'Smart 2-tier WebP caching reuses already-loaded covers across MiniPlayer, Queue, and Playlists so every artwork stays sharp while saving mobile data.',
+        whereToFind: 'Active automatically everywhere',
+        accent: '#22c55e'
+      },
+      {
+        id: 'region-taste-setup',
+        badge: 'PERSONALIZED',
+        title: 'Region-Configured Artist Selection',
+        description:
+          'Discover and configure top Native, National, and English artists for your country & state scene during sign-in or inside Settings → Taste.',
+        whereToFind: 'Settings → Taste Profile',
+        accent: '#a855f7'
+      }
+    ]
+  },
   '2.3.0': {
     version: '2.3.0',
     headline: 'Introducing Lumen Mix Studio',

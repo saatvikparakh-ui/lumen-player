@@ -240,10 +240,12 @@ class FirebaseAuthServiceClass {
         try { localStorage.setItem(`${ONBOARDING_PREFIX}${uid}`, 'true'); } catch (_) {}
         return true;
       }
-      const prefs = PreferenceService.getPreferences();
-      if (Array.isArray(prefs?.favoriteArtists) && prefs.favoriteArtists.length >= 3) {
-        try { localStorage.setItem(`${ONBOARDING_PREFIX}${uid}`, 'true'); } catch (_) {}
-        return true;
+      if (PreferenceService.hasExplicitUserArtistSelection()) {
+        const prefs = PreferenceService.getPreferences();
+        if (Array.isArray(prefs?.favoriteArtists) && prefs.favoriteArtists.length >= 3) {
+          try { localStorage.setItem(`${ONBOARDING_PREFIX}${uid}`, 'true'); } catch (_) {}
+          return true;
+        }
       }
       return false;
     } catch (_) {
