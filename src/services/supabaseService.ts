@@ -10,6 +10,11 @@
 
 import { createClient, SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 import { Track, CustomPlaylist } from '../types/music';
+import {
+  compactAuxSessionForCloud,
+  isOrphanAuxSessionId,
+  resolveAuxInviteSessionId
+} from './auxSyncLogic';
 
 export interface SupabaseProfile {
   id: string;
@@ -724,15 +729,16 @@ class SupabaseServiceClass {
    * newly added tracks and playlists ALWAYS appear on all devices in real time.
    */
   public async upsertAuxRoomState(session: any): Promise<boolean> {
-    if (!session?.id) return false;
+    if (!session?.id || isOrphanAuxSessionId(session.id)) return false;
     const client = this.getClient();
     if (!client) return false;
 
-    const roomDocId = `aux_room_${session.id}`;
-    // 1. Broadcast to room, global social, and each participant's personal user channels
-    const channels = new Set<string>([`aux:${session.id}`, 'lumen:social']);
-    if (Array.isArray(session.participants)) {
-      for (const p of session.participants) {
+    const cleanSession = compactAuxSessionForCloud(session);
+    const roomDocId = `aux_room_${cleanSession.id}`;
+    // 1. Broadcast compact payload to room, global social, and each participant's personal user channels
+    const channels = new Set<string>([`aux:${cleanSession.id}`, 'lumen:social']);
+    if (Array.isArray(cleanSession.participants)) {
+      for (const p of cleanSession.participants) {
         if (p?.userId) channels.add(`user:${p.userId}`);
         if (p?.username) {
           const cleanU = String(p.username).toLowerCase().replace(/^@/, '').trim();
@@ -741,36 +747,75 @@ class SupabaseServiceClass {
       }
     }
     channels.forEach((ch) => {
-      this.broadcastToChannel(ch, 'aux:session_update', session).catch(() => {});
+      this.broadcastToChannel(ch, 'aux:session_update', cleanSession).catch(() => {});
     });
 
-    // 2. Persist snapshot in Supabase `song_shares` table strictly using existing columns
-    // (`playlist` holds the full AuxSession JSONB; `song` holds lightweight room metadata)
+    // 2. Persist compact snapshot in Supabase `song_shares` table & check returned `{ error }`
     try {
-      await client.from('song_shares').upsert(
+      const { error } = await client.from('song_shares').upsert(
         {
           id: roomDocId,
-          sender_id: session.hostUserId || 'aux',
-          sender_username: session.hostUsername || 'host',
-          sender_display_name: session.hostDisplayName || 'Host',
-          recipient_id: session.id,
+          sender_id: cleanSession.hostUserId || 'aux',
+          sender_username: cleanSession.hostUsername || 'host',
+          sender_display_name: cleanSession.hostDisplayName || 'Host',
+          recipient_id: cleanSession.id,
           song: {
-            auxRoomId: session.id,
-            version: Number(session.version || 1),
-            updatedAt: Number(session.updatedAt || Date.now()),
-            queueCount: Array.isArray(session.queue) ? session.queue.length : 0
+            auxRoomId: cleanSession.id,
+            version: Number(cleanSession.version || 1),
+            updatedAt: Number(cleanSession.updatedAt || Date.now()),
+            queueCount: Array.isArray(cleanSession.queue) ? cleanSession.queue.length : 0
           },
-          playlist: session,
+          playlist: cleanSession,
           type: 'aux_room',
-          message: session.title || 'Pass the Aux',
+          message: cleanSession.title || 'Pass the Aux',
           read: true,
-          created_at: new Date(session.updatedAt || Date.now()).toISOString()
+          created_at: new Date(cleanSession.updatedAt || Date.now()).toISOString()
         },
         { onConflict: 'id' }
       );
+      if (error) {
+        console.warn('[SupabaseService] upsertAuxRoomState error:', error);
+        return false;
+      }
       return true;
-    } catch {
+    } catch (err) {
+      console.warn('[SupabaseService] upsertAuxRoomState exception:', err);
       return false;
+    }
+  }
+
+  /**
+   * Finds active cloud Aux rooms where this user is host or participant (ignoring broken orphan rooms).
+   */
+  public async findActiveAuxRoomsForUser(userId?: string | null, username?: string | null): Promise<any[]> {
+    const client = this.getClient();
+    if (!client || (!userId && !username)) return [];
+    const cleanU = (username || '').toLowerCase().replace(/^@/, '').trim();
+    try {
+      const { data, error } = await client
+        .from('song_shares')
+        .select('id, playlist, created_at')
+        .eq('type', 'aux_room')
+        .order('created_at', { ascending: false })
+        .limit(25);
+      if (error || !Array.isArray(data)) return [];
+      const matches: any[] = [];
+      for (const row of data) {
+        const sess = (row as any)?.playlist;
+        if (!sess?.id || isOrphanAuxSessionId(sess.id)) continue;
+        if (sess.status && sess.status !== 'active') continue;
+        const isHost = userId && sess.hostUserId === userId;
+        const isParticipant = Array.isArray(sess.participants) && sess.participants.some((p: any) =>
+          (userId && p?.userId === userId) ||
+          (cleanU && String(p?.username || '').toLowerCase().replace(/^@/, '').trim() === cleanU)
+        );
+        if (isHost || isParticipant) {
+          matches.push(sess);
+        }
+      }
+      return matches;
+    } catch {
+      return [];
     }
   }
 
@@ -950,12 +995,18 @@ class SupabaseServiceClass {
           return identifiers.some(id => recip === id || recip === `@${id}`);
         })
         .map(s => {
-          if ((s.type === 'aux_invite' || s.type === 'circle_radio_invite') && !s.session && (s.playlist as any)?.id) {
+          if (s.type === 'aux_invite' || s.type === 'circle_radio_invite') {
+            const hydratedSession = s.session || ((s.playlist as any)?.id ? s.playlist : undefined);
+            const resolvedSessionId =
+              s.type === 'aux_invite'
+                ? resolveAuxInviteSessionId(s) || (hydratedSession as any)?.id || (s.song as any)?.auxSessionId
+                : s.sessionId || s.session_id || (hydratedSession as any)?.id || (s.song as any)?.auxSessionId;
             return {
               ...s,
-              session: s.playlist,
-              sessionId: (s.playlist as any).id,
-              sessionTitle: (s.playlist as any).title
+              session: hydratedSession,
+              sessionId: resolvedSessionId,
+              session_id: resolvedSessionId,
+              sessionTitle: s.sessionTitle || s.session_title || (hydratedSession as any)?.title || (s.song as any)?.auxTitle
             };
           }
           return s;

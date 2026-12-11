@@ -31,6 +31,32 @@ export const STORAGE_KEY_LAST_SEEN_VERSION = 'lumen_whats_new_dismissed_version_
 export const STORAGE_KEY_WELCOME_SEEN = 'lumen_first_time_guide_dismissed_v1';
 
 export const APP_RELEASE_NOTES: Record<string, ReleaseNoteEntry> = {
+  '2.6.2': {
+    version: '2.6.2',
+    headline: 'Pass the Aux Live Sync Fixed & Hosted Web Clean Startup',
+    subtitle: 'Friends now join the exact host Aux room ID, cloud snapshots strip oversized avatar blobs so 50-track playlists sync instantaneously, and playlumen.vercel.app no longer triggers browser local-device permission popups.',
+    dateLabel: 'Version 2.6.2',
+    highlights: [
+      {
+        id: 'aux-sync-room-id-payload-fix',
+        badge: 'PASS THE AUX',
+        title: 'True Room-ID & Sub-25 KB Sync for Playlists & Playback',
+        description:
+          'Resolved room ID mismatches on invite acceptance, stripped inline base64 photo blobs that overflowed Supabase Realtime & Firestore limits, and added queue merge protection.',
+        whereToFind: 'Friends Hub → Pass the Aux',
+        accent: '#06b6d4'
+      },
+      {
+        id: 'hosted-web-no-lna-popup',
+        badge: 'WEB SECURITY',
+        title: 'Zero Local-Device Permission Prompt on Web',
+        description:
+          'Hosted HTTPS sessions on playlumen.vercel.app now route directly to cloud APIs without probing loopback addresses at startup.',
+        whereToFind: 'playlumen.vercel.app',
+        accent: '#22c55e'
+      }
+    ]
+  },
   '2.6.1': {
     version: '2.6.1',
     headline: 'Guest Mode Polish, Create Account First & Adaptive Phone UI',

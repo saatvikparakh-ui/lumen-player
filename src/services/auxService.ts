@@ -19,6 +19,14 @@ import {
   AuxSettings,
   AuxEventType 
 } from '../types/auxTypes';
+import {
+  compactTrackForAux as compactAuxTrackLogic,
+  compactAuxSessionForCloud,
+  isOrphanAuxSessionId,
+  mergeAuxParticipants as mergeParticipantsLogic,
+  mergeAuxSessions,
+  sanitizeAuxPhotoUrl
+} from './auxSyncLogic';
 
 export class AuxService {
   private static STORAGE_KEY = 'lumen_aux_sessions';
@@ -31,7 +39,7 @@ export class AuxService {
     return {
       canReorder: true,
       explicitFiltering: false,
-      maxTracksPerParticipant: 6,
+      maxTracksPerParticipant: 100,
       inactivityTimeoutMinutes: 60,
       duplicatePolicy: 'warn_allow'
     };
@@ -43,7 +51,14 @@ export class AuxService {
   public static getLocalSessions(): AuxSession[] {
     try {
       const raw = localStorage.getItem(this.STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      if (!raw) return [];
+      const parsed: AuxSession[] = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const valid = parsed.filter((s) => s?.id && !isOrphanAuxSessionId(s.id));
+      if (valid.length !== parsed.length) {
+        this.saveLocalSessions(valid);
+      }
+      return valid;
     } catch (_) {
       return [];
     }
@@ -82,7 +97,7 @@ export class AuxService {
       userId: hostUser.uid,
       username: hostUser.username || hostUser.displayName || 'host',
       displayName: hostUser.displayName || hostUser.username || 'Host',
-      photoURL: hostUser.photoURL || null,
+      photoURL: sanitizeAuxPhotoUrl(hostUser.photoURL),
       role: 'host',
       invitationStatus: 'accepted',
       joinedAt: now,
@@ -95,7 +110,7 @@ export class AuxService {
       userId: f.uid,
       username: f.username,
       displayName: f.displayName,
-      photoURL: f.photoURL || null,
+      photoURL: sanitizeAuxPhotoUrl(f.photoURL),
       role: 'participant',
       invitationStatus: 'invited',
       joinedAt: 0,
@@ -157,61 +172,49 @@ export class AuxService {
    * so adding 50-track playlists never fails Firestore validation or Supabase Realtime broadcast limits.
    */
   public static compactTrackForAux(track: Track): Track {
-    return {
-      id: String(track.id || `trk_${Date.now()}`),
-      path: String(track.path || ''),
-      filename: String(track.filename || ''),
-      title: String(track.title || 'Unknown Title'),
-      artist: String(track.artist || 'Unknown Artist'),
-      album: String(track.album || ''),
-      duration: Number(track.duration) || 0,
-      artworkUrl: track.artworkUrl ? String(track.artworkUrl) : null,
-      hasArtwork: Boolean(track.artworkUrl),
-      streamUrl: track.streamUrl ? String(track.streamUrl) : '',
-      addedAt: Number(track.addedAt) || Date.now()
-    };
+    return compactAuxTrackLogic(track);
   }
 
   /**
-   * Recursively strips all `undefined` values so Firestore `setDoc` NEVER rejects an AuxSession update.
+   * Recursively strips all `undefined` values and `data:` base64 image blobs so neither
+   * Supabase Realtime (~250 KB broadcast cap) nor Firestore (1 MiB doc cap) rejects an AuxSession update.
    */
   public static sanitizeSessionForCloud(session: AuxSession): AuxSession {
-    const compacted: AuxSession = {
-      ...session,
-      queue: (session.queue || []).map((q) => ({
-        ...q,
-        track: this.compactTrackForAux(q.track)
-      }))
-    };
-    return JSON.parse(JSON.stringify(compacted)) as AuxSession;
+    return compactAuxSessionForCloud(session);
   }
 
   /**
-   * Sync session state to Supabase Realtime (<30ms) with Firestore fallback
+   * Sync session state to Supabase Realtime (<30ms) & Postgres with Firestore fallback.
    */
-  public static async syncToCloud(session: AuxSession): Promise<void> {
+  public static async syncToCloud(session: AuxSession): Promise<boolean> {
     const cleanSession = this.sanitizeSessionForCloud(session);
+    let supaOk = false;
 
-    // 1. Instant sub-30ms Supabase Realtime broadcast + persistent Postgres snapshot
+    // 1. Instant sub-30ms Supabase Realtime broadcast + awaited Postgres upsert
     try {
-      SupabaseService.upsertAuxRoomState(cleanSession).catch(() => {});
+      supaOk = await SupabaseService.upsertAuxRoomState(cleanSession);
     } catch (_) {}
 
-    // 2. Firestore fallback (strictly undefined-free so 50-track playlists ALWAYS persist!)
+    // 2. Firestore fallback (strictly undefined-free & compact so 50-track playlists persist!)
+    let fsOk = false;
     try {
       const db = (FirestoreService as any).getDb?.();
-      if (!db) return;
-      const roomRef = doc(db, 'shares', `aux_room_${cleanSession.id}`);
-      await setDoc(roomRef, {
-        id: `aux_room_${cleanSession.id}`,
-        type: 'aux_room',
-        sessionId: cleanSession.id,
-        session: cleanSession,
-        updatedAt: cleanSession.updatedAt
-      }, { merge: true });
+      if (db) {
+        const roomRef = doc(db, 'shares', `aux_room_${cleanSession.id}`);
+        await setDoc(roomRef, {
+          id: `aux_room_${cleanSession.id}`,
+          type: 'aux_room',
+          sessionId: cleanSession.id,
+          session: cleanSession,
+          updatedAt: cleanSession.updatedAt
+        }, { merge: true });
+        fsOk = true;
+      }
     } catch (err) {
-      console.warn('[AuxService] Cloud sync error (safely retained locally):', err);
+      console.warn('[AuxService] Firestore cloud sync warning:', err);
     }
+
+    return supaOk || fsOk;
   }
 
   /**
@@ -284,33 +287,38 @@ export class AuxService {
 
     const emitIfNewer = (incoming: AuxSession | null) => {
       if (!active || !incoming || incoming.id !== sessionId) return;
-      const ver = Number(incoming.version || 0);
-      const upd = Number(incoming.updatedAt || 0);
-      const inQueueLen = Array.isArray(incoming.queue) ? incoming.queue.length : 0;
-      const curQueueLen = Array.isArray(currentBest?.queue) ? currentBest.queue.length : 0;
+      const merged = mergeAuxSessions(currentBest, incoming);
+      if (!merged) return;
 
-      // Guard against stale/empty invite snapshots clobbering a populated queue
-      if (ver < highestVersion && upd <= highestUpdatedAt) return;
-      if (ver === highestVersion && upd < highestUpdatedAt) return;
-      if (curQueueLen > 0 && inQueueLen === 0 && ver <= highestVersion + 1 && !incoming.events?.some(e => e.eventType === 'track_removed')) {
-        // Merge only participant acceptances without wiping queue
-        if (currentBest) {
-          const mergedParticipants = this.mergeParticipants(currentBest.participants, incoming.participants);
-          currentBest = { ...currentBest, participants: mergedParticipants };
-          callback(currentBest);
-        }
+      const ver = Number(merged.version || 0);
+      const upd = Number(merged.updatedAt || 0);
+      const prevLen = currentBest?.queue?.length || 0;
+      const nextLen = merged.queue?.length || 0;
+      const prevSeq = currentBest?.playbackState?.sequence || 0;
+      const nextSeq = merged.playbackState?.sequence || 0;
+      const prevParts = currentBest?.participants?.filter(p => p.invitationStatus === 'accepted').length || 0;
+      const nextParts = merged.participants?.filter(p => p.invitationStatus === 'accepted').length || 0;
+
+      if (
+        currentBest &&
+        ver <= highestVersion &&
+        upd <= highestUpdatedAt &&
+        nextLen === prevLen &&
+        nextSeq <= prevSeq &&
+        nextParts === prevParts
+      ) {
         return;
       }
 
       highestVersion = Math.max(highestVersion, ver);
       highestUpdatedAt = Math.max(highestUpdatedAt, upd);
-      currentBest = incoming;
+      currentBest = merged;
       try {
-        localStorage.setItem(`${this.ACTIVE_ROOM_KEY}_${sessionId}`, JSON.stringify(incoming));
+        localStorage.setItem(`${this.ACTIVE_ROOM_KEY}_${sessionId}`, JSON.stringify(merged));
         const all = this.getLocalSessions();
-        this.saveLocalSessions([incoming, ...all.filter(s => s.id !== sessionId)]);
+        this.saveLocalSessions([merged, ...all.filter(s => s.id !== sessionId)]);
       } catch (_) {}
-      callback(incoming);
+      callback(merged);
     };
 
     // 1. Initial hydration from local cache
@@ -458,7 +466,7 @@ export class AuxService {
       addedByUserId: user.uid,
       addedByUsername: user.username || user.displayName || 'listener',
       addedByDisplayName: user.displayName || user.username || 'Listener',
-      addedByPhotoURL: user.photoURL || null,
+      addedByPhotoURL: sanitizeAuxPhotoUrl(user.photoURL),
       position,
       status: 'pending',
       votes: { [user.uid]: 1 },
@@ -555,7 +563,7 @@ export class AuxService {
         addedByUserId: user.uid,
         addedByUsername: user.username || user.displayName || 'listener',
         addedByDisplayName: user.displayName || user.username || 'Listener',
-        addedByPhotoURL: user.photoURL || null,
+        addedByPhotoURL: sanitizeAuxPhotoUrl(user.photoURL),
         position: session.queue.length + newItems.length + 1,
         status: 'pending',
         votes: { [user.uid]: 1 },
@@ -804,10 +812,21 @@ export class AuxService {
 
     const now = Date.now();
     const updatedQueue = session.queue.filter(q => q.id !== queueItemId);
+    const removeEvent: AuxEvent = {
+      id: `evt_${now}_rem_${queueItemId}`,
+      sessionId: session.id,
+      actorUserId: user.uid,
+      actorUsername: user.username || 'listener',
+      eventType: 'track_removed',
+      payload: { itemId: queueItemId, trackTitle: item.track.title },
+      createdAt: now,
+      sequence: session.events.length + 1
+    };
     const updatedSession: AuxSession = {
       ...session,
       queue: updatedQueue,
       currentQueueItemId: session.currentQueueItemId === queueItemId ? null : session.currentQueueItemId,
+      events: [removeEvent, ...session.events].slice(0, 50),
       updatedAt: now,
       version: session.version + 1
     };
@@ -1190,14 +1209,11 @@ export class AuxService {
       candidates.push(fsRes.value as AuxSession);
     }
 
-    // Pick authoritative candidate: prefer highest version & richest populated queue
-    let session: AuxSession | null = candidates.sort((a, b) => {
-      const qDiff = (b.queue?.length || 0) - (a.queue?.length || 0);
-      const vDiff = Number(b.version || 0) - Number(a.version || 0);
-      if (vDiff !== 0) return vDiff;
-      if (qDiff !== 0) return qDiff;
-      return Number(b.updatedAt || 0) - Number(a.updatedAt || 0);
-    })[0] || null;
+    // Merge all remote & local candidates cleanly so a late joiner gets all host tracks without clobbering
+    let session: AuxSession | null = candidates.reduce<AuxSession | null>(
+      (acc, cand) => mergeAuxSessions(acc, cand),
+      null
+    );
 
     // 2. If still not found, construct an instant optimistic session so the user is never stuck loading
     if (!session) {
@@ -1251,7 +1267,7 @@ export class AuxService {
         userId: user.uid,
         username: user.username || user.displayName || 'listener',
         displayName: user.displayName || user.username || 'Listener',
-        photoURL: user.photoURL || null,
+        photoURL: sanitizeAuxPhotoUrl(user.photoURL),
         role: 'participant',
         invitationStatus: 'accepted',
         joinedAt: now,
@@ -1448,6 +1464,26 @@ export class AuxService {
       this.sendRoomInvitation(updatedSession, friend.uid, friend.username, sender)
     ]);
     return { success: true, session: updatedSession };
+  }
+
+  /**
+   * Finds the most recent active cloud Pass the Aux session where this user is host or participant.
+   */
+  public static async findLatestActiveRoomForUser(userId?: string | null, username?: string | null): Promise<AuxSession | null> {
+    if (!userId && !username) return null;
+    try {
+      const rooms = await SupabaseService.findActiveAuxRoomsForUser(userId, username);
+      if (!rooms || rooms.length === 0) return null;
+      // Prefer rooms that already have queued songs or more than 1 participant
+      rooms.sort((a: any, b: any) => {
+        const scoreA = (a.queue?.length || 0) * 1000000 + Number(a.updatedAt || 0);
+        const scoreB = (b.queue?.length || 0) * 1000000 + Number(b.updatedAt || 0);
+        return scoreB - scoreA;
+      });
+      return rooms[0] as AuxSession;
+    } catch {
+      return null;
+    }
   }
 
   /**

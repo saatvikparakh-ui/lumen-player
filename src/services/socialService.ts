@@ -2,6 +2,7 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
 import { FirestoreService, FirestoreFriendRequest, FirestoreSongShare } from './firestoreService';
 import { SupabaseService } from './supabaseService';
+import { resolveAuxInviteSessionId } from './auxSyncLogic';
 import { AlbumClubService } from './albumClubService';
 import { AppUser } from './firebaseAuthService';
 import { syncAndroidBackgroundNotifications } from './otaUpdateService';
@@ -488,20 +489,30 @@ class SocialServiceClass {
       SupabaseService.getReceivedShares(userId, username),
       SupabaseService.getAlbumClubInvites(userId, username)
     ]).then(([supaShares, supaInvites]) => {
-      const mappedShares: FirestoreSongShare[] = supaShares.map(share => ({
-        id: share.id,
-        senderId: share.sender_id,
-        senderUsername: share.sender_username,
-        senderDisplayName: share.sender_display_name,
-        recipientId: share.recipient_id,
-        recipientUsername: share.recipient_username,
-        type: (share.type as any) || 'song',
-        song: share.song,
-        playlist: share.playlist,
-        message: share.message,
-        read: share.read,
-        createdAt: share.created_at ? new Date(share.created_at).getTime() : Date.now()
-      }));
+      const mappedShares: FirestoreSongShare[] = supaShares.map((share: any) => {
+        const resolvedAuxId =
+          share.type === 'aux_invite'
+            ? resolveAuxInviteSessionId(share) || undefined
+            : share.sessionId || share.session_id || share.playlist?.id;
+        return {
+          id: share.id,
+          senderId: share.sender_id,
+          senderUsername: share.sender_username,
+          senderDisplayName: share.sender_display_name,
+          recipientId: share.recipient_id,
+          recipientUsername: share.recipient_username,
+          type: (share.type as any) || 'song',
+          song: share.song,
+          playlist: share.playlist,
+          sessionId: resolvedAuxId,
+          sessionTitle: share.sessionTitle || share.session_title || share.playlist?.title || share.song?.auxTitle,
+          sessionMode: share.sessionMode || share.session_mode || share.playlist?.mode,
+          session: share.session || (share.playlist?.id ? share.playlist : undefined),
+          message: share.message,
+          read: share.read,
+          createdAt: share.created_at ? new Date(share.created_at).getTime() : Date.now()
+        };
+      });
 
       const mappedInvites: FirestoreSongShare[] = supaInvites.map(invite => ({
         id: invite.id,
@@ -598,6 +609,11 @@ class SocialServiceClass {
             this.dispatchAlert(alert);
             this.triggerLocalNotification(notifTitle, alert.message);
 
+            const resolvedSessionId =
+              shareType === 'aux_invite'
+                ? resolveAuxInviteSessionId(share) || undefined
+                : share.session_id || share.sessionId || (share.playlist as any)?.id;
+
             const mapped: FirestoreSongShare = {
               ...(share as any),
               id: share.id,
@@ -609,10 +625,10 @@ class SocialServiceClass {
               type: (share.type as any) || 'song',
               song: share.song,
               playlist: share.playlist,
-              sessionId: share.session_id || share.sessionId,
-              sessionTitle: share.session_title || share.sessionTitle,
-              sessionMode: share.session_mode,
-              session: share.session,
+              sessionId: resolvedSessionId,
+              sessionTitle: share.session_title || share.sessionTitle || (share.playlist as any)?.title || (share.song as any)?.auxTitle,
+              sessionMode: share.session_mode || (share.playlist as any)?.mode,
+              session: share.session || ((share.playlist as any)?.id ? share.playlist : undefined),
               message: share.message,
               read: share.read,
               createdAt: Date.now()

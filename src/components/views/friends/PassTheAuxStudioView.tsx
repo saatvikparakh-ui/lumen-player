@@ -37,6 +37,7 @@ import {
   AuxSettings 
 } from '../../../types/auxTypes';
 import { AuxService } from '../../../services/auxService';
+import { mergeAuxSessions } from '../../../services/auxSyncLogic';
 import { AudioEngine } from '../../../services/audioEngine';
 import { FirestoreService } from '../../../services/firestoreService';
 import { LikedService } from '../../../services/likedService';
@@ -136,6 +137,17 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
   const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const lastAppliedPlaybackSeqRef = useRef<number>(0);
+  const sessionRef = useRef<AuxSession | null>(session);
+  sessionRef.current = session;
+
+  // Merge updates whenever parent resolves a richer initialSession (e.g. after background joinSession finishes)
+  useEffect(() => {
+    if (!initialSession) return;
+    setSession((prev) => {
+      if (!prev || prev.id !== initialSession.id) return initialSession;
+      return mergeAuxSessions(prev, initialSession) || prev;
+    });
+  }, [initialSession]);
 
   // Subscribe to real-time session updates and ensure current participant is marked accepted
   useEffect(() => {
@@ -284,11 +296,12 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
   };
 
   const handleAddTrack = async (track: Track, force = false) => {
-    if (!session || !currentUser) return;
+    const activeSession = sessionRef.current;
+    if (!activeSession || !currentUser) return;
     WatchSoundService.playTick(1.1);
     // Instant optimistic added state
     setAddedTrackIds(prev => new Set(prev).add(track.id));
-    const res = await AuxService.addTrack(session, track, currentUser, force);
+    const res = await AuxService.addTrack(activeSession, track, currentUser, force);
     if (res.isDuplicate && !force) {
       setDuplicateWarning(track);
       setAddedTrackIds(prev => {
@@ -361,15 +374,16 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
   };
 
   const handleAddPlaylist = async (playlistId: string, playlistName: string, tracks: Track[]) => {
-    if (!session || !currentUser) return;
-    if (session.mode !== 'open_queue' && session.mode !== 'free_queue') {
+    const activeSession = sessionRef.current;
+    if (!activeSession || !currentUser) return;
+    if (activeSession.mode !== 'open_queue' && activeSession.mode !== 'free_queue') {
       showToast('Playlists can only be added in Open Queue or Free Queue mode');
       return;
     }
     setAddingPlaylistId(playlistId);
     WatchSoundService.playTick(1.2);
     try {
-      const res = await AuxService.addPlaylistTracks(session, playlistName, tracks, currentUser);
+      const res = await AuxService.addPlaylistTracks(activeSession, playlistName, tracks, currentUser);
       if (res.success && res.session) {
         setSession(res.session);
         const skippedNote = res.skippedCount ? ` (${res.skippedCount} duplicate${res.skippedCount === 1 ? '' : 's'} skipped)` : '';
@@ -736,9 +750,10 @@ export const PassTheAuxStudioView: React.FC<Props> = ({
                 type="button"
                 disabled={pendingItems.length < 2}
                 onClick={async () => {
-                  if (!session || !currentUser) return;
+                  const activeSession = sessionRef.current;
+                  if (!activeSession || !currentUser) return;
                   WatchSoundService.playTick(1.15);
-                  const res = await AuxService.shuffleQueue(session, currentUser);
+                  const res = await AuxService.shuffleQueue(activeSession, currentUser);
                   if (res.success && res.session) {
                     if (res.session.playbackState?.sequence) {
                       lastAppliedPlaybackSeqRef.current = res.session.playbackState.sequence;

@@ -66,6 +66,19 @@ export class ApiClient {
   }
 
   /**
+   * Detects whether the app is executing as a public HTTPS website (e.g. playlumen.vercel.app),
+   * where probing http://127.0.0.1 or http://localhost causes browsers (Brave/Chrome) to show
+   * the "wants to access other apps and services on this device" Local Network Access prompt.
+   */
+  public static isHostedPublicWeb(): boolean {
+    if (typeof window === 'undefined' || !window.location) return false;
+    if (this.isCapacitor() || Boolean((window as any).isElectron)) return false;
+    const proto = window.location.protocol;
+    const host = (window.location.hostname || '').toLowerCase();
+    return proto === 'https:' && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]';
+  }
+
+  /**
    * Assembles prioritized candidate backend URLs to probe based on environment
    */
   public static getCandidateUrls(): string[] {
@@ -100,7 +113,14 @@ export class ApiClient {
       return Array.from(new Set(list));
     }
 
-    // 5. Desktop / Laptop (Electron or local browser)
+    // 5. Hosted HTTPS Website (e.g. playlumen.vercel.app): NEVER probe loopback/private LAN IPs
+    //    (prevents Brave/Chrome "access other apps and services on this device" permission dialog)
+    if (this.isHostedPublicWeb()) {
+      list.push(this.PRODUCTION_CLOUD_URL);
+      return Array.from(new Set(list));
+    }
+
+    // 6. Desktop / Local Dev (Electron or localhost browser)
     if (typeof window !== 'undefined' && window.location) {
       const origin = window.location.origin;
       const host = window.location.hostname;
@@ -147,9 +167,13 @@ export class ApiClient {
         const savedBackend = localStorage.getItem('lumen_active_backend');
         if (savedBackend && savedBackend.trim()) {
           const clean = savedBackend.trim().replace(/\/+$/, '');
+          const isLocalAddress = clean.includes('192.168.') || clean.includes('127.0.0.1') || clean.includes('localhost') || clean.includes('10.0.2.2');
+          if (this.isHostedPublicWeb() && isLocalAddress) {
+            return this.PRODUCTION_CLOUD_URL;
+          }
           // If on mobile Capacitor and saved backend is a local LAN IP (e.g. 192.168.x.x), 
           // don't blindly trust it without confirmed online status — default to Cloud Production
-          if (this.isCapacitor() && (clean.includes('192.168.') || clean.includes('127.0.0.1') || clean.includes('10.0.2.2'))) {
+          if (this.isCapacitor() && isLocalAddress) {
             if (this.isServerOnlineCache === true) {
               return clean;
             }
@@ -162,6 +186,11 @@ export class ApiClient {
 
     // If native Capacitor, default to cloud production server so mobile cellular data works out-of-the-box
     if (this.isCapacitor()) {
+      return this.PRODUCTION_CLOUD_URL;
+    }
+
+    // If hosted HTTPS public web (playlumen.vercel.app), default to cloud Render server instead of loopback
+    if (this.isHostedPublicWeb()) {
       return this.PRODUCTION_CLOUD_URL;
     }
 

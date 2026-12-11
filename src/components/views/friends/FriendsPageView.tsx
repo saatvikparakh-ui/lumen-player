@@ -70,6 +70,7 @@ import { AlbumClub, AlbumNomination } from '../../../types/albumClubTypes';
 import { BlindDropService } from '../../../services/blindDropService';
 import { AuxService } from '../../../services/auxService';
 import { AuxSession } from '../../../types/auxTypes';
+import { isOrphanAuxSessionId, resolveAuxInviteSessionId } from '../../../services/auxSyncLogic';
 import { MiniMixtape } from '../../../types/mixtapeTypes';
 import { MixtapeService } from '../../../services/mixtapeService';
 
@@ -1065,11 +1066,15 @@ export const FriendsPageView: React.FC<Props> = ({
   // Accept Pass The Aux Room Invite (Instant zero-delay entry)
   const handleAcceptAuxInvite = async (item: SharedMediaItem) => {
     WatchSoundService.playTick(1.2);
-    const targetSessionId = (item as any).sessionId || (item as any).session_id || (item as any).session?.id || `aux_${item.id}`;
-    const sessionTitle = (item as any).sessionTitle || (item as any).session_title || `${item.senderDisplayName || item.senderUsername || 'Friend'}'s Aux Jam`;
+    const resolvedId = resolveAuxInviteSessionId(item);
+    const targetSessionId = resolvedId || `aux_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const sessionTitle = (item as any).sessionTitle || (item as any).session_title || (item as any).playlist?.title || `${item.senderDisplayName || item.senderUsername || 'Friend'}'s Aux Jam`;
     
-    // 1. Immediately resolve or synthesize an active session so navigation is instant (0ms, no spinner)
-    let immediateSession: AuxSession | null = (item as any).session || null;
+    // 1. Immediately resolve or synthesize an active session using canonical targetSessionId
+    let immediateSession: AuxSession | null = (item as any).session || ((item as any).playlist?.id === targetSessionId ? (item as any).playlist : null) || null;
+    if (immediateSession && isOrphanAuxSessionId(immediateSession.id)) {
+      immediateSession = { ...immediateSession, id: targetSessionId };
+    }
     if (!immediateSession) {
       immediateSession = AuxService.getLocalSessions().find(s => s.id === targetSessionId) || null;
     }
@@ -1081,7 +1086,7 @@ export const FriendsPageView: React.FC<Props> = ({
     }
     if (!immediateSession) {
       const now = Date.now();
-      const hostUid = item.senderUid || 'host';
+      const hostUid = item.senderUid || (item as any).senderId || 'host';
       immediateSession = {
         id: targetSessionId,
         title: sessionTitle,
@@ -1110,7 +1115,7 @@ export const FriendsPageView: React.FC<Props> = ({
             userId: currentUser.uid,
             username: currentUser.username || 'You',
             displayName: currentUser.displayName || currentUser.username || 'You',
-            photoURL: currentUser.photoURL || null,
+            photoURL: null,
             role: 'participant' as const,
             invitationStatus: 'accepted' as const,
             joinedAt: now,
@@ -1793,6 +1798,7 @@ export const FriendsPageView: React.FC<Props> = ({
           {/* SUB-VIEW 5: PASS THE AUX STUDIO VIEW */}
           {subView === 'pass-the-aux' && (
             <PassTheAuxStudioView
+              sessionId={activeAuxSession?.id}
               initialSession={activeAuxSession}
               onBack={() => setSubView('dashboard')}
               currentUser={effectiveUser}
@@ -2544,46 +2550,27 @@ export const FriendsPageView: React.FC<Props> = ({
                           if (auxInvite) {
                             handleAcceptAuxInvite(auxInvite);
                           } else {
+                            // Prefer latest active cloud room where user is host or participant so re-opening
+                            // after accepting an invite always lands in the synced room rather than stale local cache
+                            const cloudRoom = currentUser
+                              ? await AuxService.findLatestActiveRoomForUser(currentUser.uid, currentUser.username)
+                              : null;
                             const localSessions = AuxService.getLocalSessions();
-                            if (localSessions.length > 0) {
+                            if (cloudRoom && (!localSessions[0] || (cloudRoom.queue?.length || 0) >= (localSessions[0].queue?.length || 0) || cloudRoom.id === localSessions[0].id)) {
+                              setActiveAuxSession(cloudRoom);
+                              setSubView('pass-the-aux');
+                            } else if (localSessions.length > 0) {
                               setActiveAuxSession(localSessions[0]);
                               setSubView('pass-the-aux');
                             } else if (currentUser) {
-                              const now = Date.now();
-                              const fallbackSession: AuxSession = {
-                                id: `aux_${now}`,
-                                title: `${currentUser.displayName || currentUser.username || 'My'}'s Aux Jam`,
-                                hostUserId: currentUser.uid,
-                                hostUsername: currentUser.username || 'host',
-                                hostDisplayName: currentUser.displayName || currentUser.username || 'Host',
-                                status: 'active',
-                                mode: 'open_queue',
-                                settings: AuxService.getDefaultSettings(),
-                                participants: [{
-                                  id: `part_${currentUser.uid}`,
-                                  sessionId: `aux_${now}`,
-                                  userId: currentUser.uid,
-                                  username: currentUser.username || 'host',
-                                  displayName: currentUser.displayName || currentUser.username || 'Host',
-                                  photoURL: currentUser.photoURL || null,
-                                  role: 'host',
-                                  invitationStatus: 'accepted',
-                                  joinedAt: now,
-                                  lastSeenAt: now
-                                }],
-                                queue: [],
-                                currentQueueItemId: null,
-                                events: [],
-                                createdAt: now,
-                                updatedAt: now,
-                                expiresAt: now + 3600000,
-                                version: 1
-                              };
-                              setActiveAuxSession(fallbackSession);
+                              const created = await AuxService.createSession(
+                                currentUser,
+                                `${currentUser.displayName || currentUser.username || 'My'}'s Aux Jam`
+                              );
+                              if (created.session) {
+                                setActiveAuxSession(created.session);
+                              }
                               setSubView('pass-the-aux');
-                              AuxService.createSession(currentUser, fallbackSession.title).then(created => {
-                                if (created.session) setActiveAuxSession(created.session);
-                              });
                             } else {
                               setSubView('pass-the-aux');
                             }
