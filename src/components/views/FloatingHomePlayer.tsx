@@ -146,10 +146,9 @@ export const FloatingHomePlayer: React.FC<Props> = ({
       style={{
         left: `${position.x}px`,
         top: `${position.y}px`,
-        isolation: 'isolate',
-        boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.1), inset 0 0 20px 0 rgba(255, 255, 255, 0.05), 0 16px 40px -8px rgba(0, 0, 0, 0.45), 0 0 35px -5px ${dominantColor}35`
+        boxShadow: `0 16px 40px -8px rgba(0, 0, 0, 0.45), 0 0 35px -5px ${dominantColor}35`
       }}
-      className={`fixed z-40 rounded-3xl bg-gradient-to-br from-white/[0.16] via-white/[0.06] to-white/[0.02] border border-white/25 backdrop-blur-2xl overflow-hidden select-none transition-all duration-300 ${
+      className={`fixed z-40 rounded-3xl select-none transition-all duration-300 ${
         isDragging ? 'cursor-grabbing opacity-95 scale-[1.02]' : 'cursor-grab'
       } ${
         size === 'compact'
@@ -159,6 +158,12 @@ export const FloatingHomePlayer: React.FC<Props> = ({
           : 'w-88 sm:w-96 p-6'
       }`}
     >
+      <div
+        className="lumen-glass-backdrop bg-gradient-to-br from-white/[0.16] via-white/[0.06] to-white/[0.02] border border-white/25 backdrop-blur-2xl"
+        style={{
+          boxShadow: 'inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.1), inset 0 0 20px 0 rgba(255, 255, 255, 0.05)'
+        }}
+      />
       {/* Dynamic LED perimeter frame synchronized with bass pulse */}
       <div 
         className="absolute inset-0 rounded-3xl pointer-events-none transition-all duration-150"

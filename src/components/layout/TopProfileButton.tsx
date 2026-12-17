@@ -76,15 +76,20 @@ export const TopProfileButton: React.FC<Props> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="w-10 h-10 rounded-full bg-gradient-to-br from-white/[0.18] via-white/[0.08] to-white/[0.02] border border-white/30 backdrop-blur-2xl hover:scale-110 active:scale-95 transition-all duration-300 flex items-center justify-center group overflow-hidden cursor-pointer"
+        className="relative w-10 h-10 rounded-full hover:scale-110 active:scale-95 transition-all duration-300 flex items-center justify-center group cursor-pointer"
         style={{
-          isolation: 'isolate',
-          boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.65), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 12px 0 rgba(255, 255, 255, 0.08), 0 8px 24px -4px rgba(0, 0, 0, 0.35), 0 0 18px -4px ${dominantColor}45`
+          boxShadow: `0 8px 24px -4px rgba(0, 0, 0, 0.35), 0 0 18px -4px ${dominantColor}45`
         }}
         title="Account & Settings"
       >
+        <div
+          className="lumen-glass-backdrop bg-gradient-to-br from-white/[0.18] via-white/[0.08] to-white/[0.02] border border-white/30 backdrop-blur-xl"
+          style={{
+            boxShadow: 'inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.65), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 12px 0 rgba(255, 255, 255, 0.08)'
+          }}
+        />
         <div 
-          className="w-7 h-7 rounded-full overflow-hidden flex items-center justify-center border border-white/20 shadow-inner group-hover:border-white/40 transition-colors"
+          className="relative z-10 w-7 h-7 rounded-full overflow-hidden flex items-center justify-center border border-white/20 shadow-inner group-hover:border-white/40 transition-colors"
           style={{
             background: `radial-gradient(circle at 35% 35%, ${dominantColor}99, #111521)`
           }}

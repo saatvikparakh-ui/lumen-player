@@ -28,16 +28,23 @@ export const MobileBottomNav: React.FC<Props> = ({
     <nav 
       data-lumen-mobile-nav="true"
       aria-label="Mobile Navigation"
-      className={`fixed left-3.5 right-3.5 max-w-sm mx-auto z-40 rounded-full bg-gradient-to-b from-white/[0.14] via-white/[0.06] to-black/90 backdrop-blur-3xl border border-white/20 px-3 py-1 shadow-2xl select-none transition-all duration-300 ease-out overflow-hidden ${
+      className={`fixed left-3.5 right-3.5 max-w-sm mx-auto z-40 rounded-full px-3 py-1 shadow-2xl select-none transition-all duration-300 ease-out ${
         effectiveVisible ? 'translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-28 opacity-0 pointer-events-none'
       }`}
       style={{
         bottom: 'calc(16px + env(safe-area-inset-bottom, 8px))',
-        boxShadow: `0 18px 45px -6px rgba(0, 0, 0, 0.95), inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 1px 0 rgba(0, 0, 0, 0.4), 0 0 24px -4px ${dominantColor}30`
+        boxShadow: `0 18px 45px -6px rgba(0, 0, 0, 0.95), 0 0 24px -4px ${dominantColor}30`
       }}
     >
-      {/* Specular Liquid Glass Top Refraction Sheen */}
-      <div className="absolute top-0 left-6 right-6 h-3 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent rounded-full pointer-events-none" />
+      <div
+        className="lumen-glass-backdrop bg-gradient-to-b from-white/[0.14] via-white/[0.06] to-black/90 backdrop-blur-2xl border border-white/20"
+        style={{
+          boxShadow: `inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 1px 0 rgba(0, 0, 0, 0.4)`
+        }}
+      >
+        {/* Specular Liquid Glass Top Refraction Sheen */}
+        <div className="absolute top-0 left-6 right-6 h-3 bg-gradient-to-b from-white/20 via-white/[0.04] to-transparent rounded-full pointer-events-none" />
+      </div>
 
       <div className="flex items-center justify-between h-12 max-w-sm mx-auto relative z-10">
         {/* 1. HOME */}

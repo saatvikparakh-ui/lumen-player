@@ -1159,7 +1159,7 @@ export const PlaylistView: React.FC<Props> = ({
       className={
         isCompactLayout
           ? `fixed inset-0 ${isImportModalOpen ? 'z-[75]' : 'z-40'} ${isPureDark ? 'bg-black' : 'bg-[#080A10]'} flex flex-col select-none animate-fadeIn overflow-hidden`
-          : `fixed inset-0 ${isImportModalOpen ? 'z-[75]' : 'z-40'} ${isPureDark ? 'bg-black' : 'bg-[#080A10]/95 backdrop-blur-3xl'} flex flex-col pt-[calc(max(env(safe-area-inset-top,0px),16px)+46px)] px-3 pb-[calc(76px+env(safe-area-inset-bottom))] sm:px-8 sm:pb-8 sm:pt-20 select-none animate-fadeIn overflow-hidden`
+          : `fixed inset-0 ${isImportModalOpen ? 'z-[75]' : 'z-40'} ${isPureDark ? 'bg-black' : 'bg-[#080A10]/92'} flex flex-col pt-[calc(max(env(safe-area-inset-top,0px),16px)+46px)] px-3 pb-[calc(76px+env(safe-area-inset-bottom))] sm:px-8 sm:pb-8 sm:pt-20 select-none animate-fadeIn overflow-hidden`
       }
     >
       {/* Vivid, Seamless Full-Screen Artwork Backdrop (completely hidden in Pure Dark Mode!) */}
@@ -1323,13 +1323,17 @@ export const PlaylistView: React.FC<Props> = ({
                               setIsEditingTitle(false);
                               setMobileSubView('detail');
                             }}
-                            className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-4 bg-black/35 border border-white/[0.08] flex items-center justify-between gap-3.5 cursor-pointer active:scale-[0.985] transition-transform"
+                            className="relative snap-center shrink-0 w-full rounded-[28px] p-4 flex items-center justify-between gap-3.5 cursor-pointer active:scale-[0.985] transition-transform"
                             style={{
                               boxShadow:
-                                '0 22px 44px -10px rgba(0,0,0,0.92), 0 8px 18px -6px rgba(0,0,0,0.75), inset 0 -2px 6px rgba(0,0,0,0.45)'
+                                '0 22px 44px -10px rgba(0,0,0,0.92), 0 8px 18px -6px rgba(0,0,0,0.75)'
                             }}
                           >
-                            <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
+                            <div
+                              className="lumen-glass-backdrop bg-black/35 border border-white/[0.08]"
+                              style={{ boxShadow: 'inset 0 -2px 6px rgba(0,0,0,0.45)' }}
+                            />
+                            <div className="relative z-10 min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
                               <div>
                                 <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/28 text-[9.5px] font-bold tracking-[0.12em] uppercase text-white/85 mb-2">
                                   <Sparkles className="w-2.5 h-2.5" style={{ color: playAllColor }} />
@@ -1376,7 +1380,7 @@ export const PlaylistView: React.FC<Props> = ({
 
                             {/* Curved 3D Playlist Artwork (NO LED glow, NO white border!) */}
                             <div
-                              className="relative w-[114px] h-[114px] rounded-[24px] overflow-hidden shrink-0"
+                              className="relative z-10 w-[114px] h-[114px] rounded-[24px] overflow-hidden shrink-0"
                               style={{
                                 transform: 'perspective(650px) rotateY(-6deg) rotateX(3deg)',
                                 boxShadow: '0 14px 26px -4px rgba(0,0,0,0.62)'
@@ -1398,19 +1402,24 @@ export const PlaylistView: React.FC<Props> = ({
                       {/* Slides 1..N: Swipeable Easter Egg — Top-Played Songs (borderless Apple Liquid Glass) */}
                       {hubTopPlayedTracks.length > 0 && (
                         <div
-                          className="relative overflow-hidden snap-center shrink-0 w-full rounded-[28px] p-3.5 bg-black/35 border border-white/[0.08] flex items-center justify-around gap-2.5"
+                          className="relative snap-center shrink-0 w-full rounded-[28px] p-3.5 flex items-center justify-around gap-2.5"
                           style={{
                             boxShadow:
-                              '0 22px 44px -10px rgba(0,0,0,0.9), inset 0 -2px 6px rgba(0,0,0,0.45)'
+                              '0 22px 44px -10px rgba(0,0,0,0.9)'
                           }}
                         >
                           <div
-                            className="pointer-events-none absolute inset-x-0 top-0 h-12 rounded-t-[28px]"
-                            style={{
-                              background:
-                                'linear-gradient(180deg, rgba(255,255,255,0.13) 0%, transparent 100%)'
-                            }}
-                          />
+                            className="lumen-glass-backdrop bg-black/35 border border-white/[0.08]"
+                            style={{ boxShadow: 'inset 0 -2px 6px rgba(0,0,0,0.45)' }}
+                          >
+                            <div
+                              className="pointer-events-none absolute inset-x-0 top-0 h-12 rounded-t-[28px]"
+                              style={{
+                                background:
+                                  'linear-gradient(180deg, rgba(255,255,255,0.13) 0%, transparent 100%)'
+                              }}
+                            />
+                          </div>
                           {hubTopPlayedTracks.slice(0, 3).map((tr, tIdx) => (
                             <button
                               key={`egg_hub_${tr.id}_${tIdx}`}
@@ -2605,7 +2614,7 @@ export const PlaylistView: React.FC<Props> = ({
         </div>
       ) : (
         <div
-          className="relative z-10 flex-1 flex flex-col lg:flex-row gap-6 overflow-hidden"
+          className="relative z-10 flex-1 flex flex-col lg:flex-row gap-6 min-h-0"
           onClick={() => {
             if (desktopCardMenuId) setDesktopCardMenuId(null);
           }}
@@ -2613,22 +2622,26 @@ export const PlaylistView: React.FC<Props> = ({
           {/* =============================================================== */}
           {/* DESKTOP LEFT COLUMN: HUB (Playlists | Liked | Artists) / DETAIL */}
           {/* =============================================================== */}
-          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {desktopSubView === 'hub' || !activePlaylist ? (
               /* --------------------------------------------------------------- */
               /* DESKTOP LIBRARY HUB (Reference Image 3)                         */
               /* --------------------------------------------------------------- */
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 flex flex-col">
                 {/* Library Title Header */}
                 <div className="flex items-start justify-between gap-4 mb-4 shrink-0">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
-                      className="w-12 h-12 rounded-2xl bg-white/[0.08] border border-white/20 backdrop-blur-2xl flex items-center justify-center shrink-0 shadow-lg"
+                      className="relative w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
                       style={{
-                        boxShadow: `0 12px 28px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.28), 0 0 24px -8px ${withAlpha(playAllColor, 0.55)}`
+                        boxShadow: `0 10px 24px -6px rgba(0,0,0,0.45), 0 0 20px -8px ${withAlpha(playAllColor, 0.5)}`
                       }}
                     >
-                      <ListMusic className="w-5 h-5" style={{ color: playAllColor }} />
+                      <div
+                        className="lumen-glass-backdrop bg-white/[0.08] border border-white/20 backdrop-blur-xl"
+                        style={{ boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.28)' }}
+                      />
+                      <ListMusic className="relative z-10 w-5 h-5" style={{ color: playAllColor }} />
                     </div>
                     <div className="min-w-0">
                       <div
@@ -2675,7 +2688,8 @@ export const PlaylistView: React.FC<Props> = ({
 
                 {/* Segmented Pill Tabs (Playlists | Liked Songs | Artists) + Add Playlist Button */}
                 <div className="flex items-center justify-between gap-3 mb-4 shrink-0 flex-wrap">
-                  <div className="inline-flex items-center gap-1 p-1 rounded-full bg-black/35 border border-white/15 backdrop-blur-2xl shadow-inner">
+                  <div className="relative inline-flex items-center gap-1 p-1 rounded-full shadow-inner">
+                    <div className="lumen-glass-backdrop bg-black/35 border border-white/15 backdrop-blur-xl" />
                     {(
                       [
                         { id: 'playlists', label: 'Playlists', icon: ListMusic },
@@ -2693,7 +2707,7 @@ export const PlaylistView: React.FC<Props> = ({
                             WatchSoundService.playTick(1.0);
                             setDesktopLibraryTab(tab.id);
                           }}
-                          className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                          className={`relative z-10 flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
                             active
                               ? 'text-[#07090F] shadow-lg'
                               : 'text-white/70 hover:text-white hover:bg-white/[0.06]'
@@ -2802,12 +2816,20 @@ export const PlaylistView: React.FC<Props> = ({
 
                 {/* Main Liquid Glass Library Canvas */}
                 <div
-                  className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-white/[0.06] via-white/[0.02] to-black/35 border border-white/[0.08] backdrop-blur-3xl p-5 shadow-2xl"
+                  className="relative flex-1 min-h-0 flex flex-col rounded-3xl p-5 shadow-2xl"
                   style={{
                     boxShadow:
-                      '0 30px 70px rgba(0, 0, 0, 0.72), inset 0 1px 1.5px rgba(255, 255, 255, 0.16), inset 0 -1px 1px rgba(0, 0, 0, 0.45)'
+                      '0 26px 60px -10px rgba(0, 0, 0, 0.68)'
                   }}
                 >
+                  <div
+                    className="lumen-glass-backdrop bg-gradient-to-br from-white/[0.06] via-white/[0.02] to-black/35 border border-white/[0.08] backdrop-blur-2xl"
+                    style={{
+                      boxShadow:
+                        'inset 0 1px 1.5px rgba(255, 255, 255, 0.16), inset 0 -1px 1px rgba(0, 0, 0, 0.45)'
+                    }}
+                  />
+                  <div className="relative z-10 flex-1 min-h-0 flex flex-col">
                   {desktopLibraryTab === 'playlists' && (
                     <>
                       {/* Search + Grid/List Toggle + Sort Bar */}
@@ -2883,7 +2905,7 @@ export const PlaylistView: React.FC<Props> = ({
                       </div>
 
                       {/* Playlists Grid / List */}
-                      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-1">
+                      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 py-1.5 -mx-2">
                         {(() => {
                           const desktopPlaylists = filteredLibraryPlaylists.filter(
                             (pl) => !isLikedSongsPlaylistId(pl.id)
@@ -3352,13 +3374,14 @@ export const PlaylistView: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
+                  </div>
                 </div>
               </div>
             ) : (
               /* --------------------------------------------------------------- */
               /* DESKTOP PLAYLIST DETAIL (Reference Image 4)                     */
               /* --------------------------------------------------------------- */
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden gap-3.5">
+              <div className="flex-1 min-h-0 flex flex-col gap-3.5">
                 {/* Back Button + Playlist Eyebrow & Editable Title */}
                 <div className="flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-3 min-w-0">
@@ -3758,12 +3781,16 @@ export const PlaylistView: React.FC<Props> = ({
 
                 {/* Tracklist Liquid Glass Card */}
                 <div
-                  className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-3xl bg-gradient-to-br from-white/[0.05] via-white/[0.02] to-black/35 border border-white/[0.08] backdrop-blur-3xl p-3 shadow-2xl"
+                  className="relative flex-1 min-h-0 flex flex-col rounded-3xl p-3 shadow-2xl"
                   style={{
-                    boxShadow: '0 24px 55px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.12)'
+                    boxShadow: '0 24px 55px -10px rgba(0,0,0,0.6)'
                   }}
                 >
-                  <div className="flex-1 overflow-y-auto pr-1 no-scrollbar">
+                  <div
+                    className="lumen-glass-backdrop bg-gradient-to-br from-white/[0.05] via-white/[0.02] to-black/35 border border-white/[0.08] backdrop-blur-2xl"
+                    style={{ boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.12)' }}
+                  />
+                  <div className="relative z-10 flex-1 overflow-y-auto px-1 no-scrollbar">
                     {displayedTracks.length === 0 ? (
                       <div className="h-48 flex flex-col items-center justify-center text-white/45 text-xs">
                         <Music className="w-8 h-8 mb-2 opacity-35 text-lumen-cyan" />
@@ -4026,8 +4053,9 @@ export const PlaylistView: React.FC<Props> = ({
           {!isCompactLayout && (
             /* RIGHT PANE: SLEEK OBSIDIAN LUXURY GLASS PLAYER WIDGET WITH DYNAMIC BEAT-SYNCED LEDS */
             <div 
-              className={`w-full ${isTv ? 'w-80 md:w-96 lg:w-96 flex-shrink-0' : 'lg:w-96'} flex flex-col justify-between bg-gradient-to-br from-white/[0.06] via-white/[0.02] to-white/[0.01] border border-white/10 rounded-3xl p-6 sm:p-7 backdrop-blur-3xl shadow-2xl relative overflow-hidden select-none`}
+              className={`w-full ${isTv ? 'w-80 md:w-96 lg:w-96 flex-shrink-0' : 'lg:w-96'} flex flex-col justify-between rounded-3xl p-6 sm:p-7 shadow-2xl relative select-none`}
             >
+              <div className="lumen-glass-backdrop bg-gradient-to-br from-white/[0.06] via-white/[0.02] to-white/[0.01] border border-white/10 backdrop-blur-2xl" />
               {/* Dynamic LED perimeter frame synchronized to the beat & album cover */}
               <div 
                 className="absolute inset-0 rounded-3xl pointer-events-none transition-all duration-150 z-20"

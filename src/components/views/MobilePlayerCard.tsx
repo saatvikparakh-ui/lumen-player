@@ -267,14 +267,17 @@ export const MobilePlayerCard: React.FC<PlayerStageProps> = ({
       )}
 
       <div
-        className={`w-full max-w-[440px] h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-4rem)] min-h-[400px] max-h-[780px] flex flex-col justify-between rounded-[28px] p-4 sm:p-6 backdrop-blur-3xl shadow-2xl relative overflow-hidden ${
-          isPureDark
-            ? 'bg-gradient-to-br from-white/[0.05] via-black/75 to-black/90 border border-white/10'
-            : 'bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-white/[0.02] border border-white/15'
-        }`}
+        className="w-full max-w-[440px] h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-4rem)] min-h-[400px] max-h-[780px] flex flex-col justify-between rounded-[28px] p-4 sm:p-6 shadow-2xl relative"
       >
         <div
-          className="absolute inset-0 rounded-3xl pointer-events-none transition-all duration-150 z-20"
+          className={`lumen-glass-backdrop backdrop-blur-2xl ${
+            isPureDark
+              ? 'bg-gradient-to-br from-white/[0.05] via-black/75 to-black/90 border border-white/10'
+              : 'bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-white/[0.02] border border-white/15'
+          }`}
+        />
+        <div
+          className="absolute inset-0 rounded-[28px] pointer-events-none transition-all duration-150 z-20"
           style={{
             border: `3px solid ${activeColor}`,
             boxShadow: `inset 0 0 ${Math.round(24 * safeBass)}px ${withAlpha(activeColor, 0.32)}, 0 0 ${Math.round(36 * safeBass)}px ${withAlpha(activeColor, 0.28)}`,

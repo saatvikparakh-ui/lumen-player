@@ -147,14 +147,19 @@ export const BottomTransportDock: React.FC<Props> = ({
           setIsVisible(true);
           if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
         }}
-        className={`pointer-events-auto flex px-6 py-3 rounded-full transition-all duration-500 ease-out items-center gap-2 sm:gap-4 liquid-glass-slab overflow-hidden ${
+        className={`relative pointer-events-auto flex px-6 py-3 rounded-full transition-all duration-500 ease-out items-center gap-2 sm:gap-4 ${
           isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6 pointer-events-none'
         }`}
         style={{
-          isolation: 'isolate',
-          boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 20px 0 rgba(255, 255, 255, 0.05), 0 14px 36px -8px rgba(0, 0, 0, 0.4), 0 0 25px -5px ${dominantColor}35`
+          boxShadow: `0 14px 36px -8px rgba(0, 0, 0, 0.45), 0 0 25px -5px ${dominantColor}35`
         }}
       >
+        <div
+          className="lumen-glass-backdrop liquid-glass-slab"
+          style={{
+            boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 20px 0 rgba(255, 255, 255, 0.05)`
+          }}
+        />
       {/* If phone: show compact artwork + title tapable to open player */}
       {isPhone && currentTrack && (
         <div 

@@ -187,12 +187,17 @@ export const MobileMiniPlayer: React.FC<Props> = ({
       {isRatingOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="fixed left-3.5 right-3.5 max-w-sm mx-auto z-[70] rounded-[26px] bg-gradient-to-b from-neutral-900/98 via-neutral-950/98 to-black/98 backdrop-blur-3xl border border-white/25 p-4 select-none shadow-2xl transition-all duration-200"
+          className="fixed left-3.5 right-3.5 max-w-sm mx-auto z-[70] rounded-[26px] p-4 select-none shadow-2xl transition-all duration-200"
           style={{
             bottom: hudBottomStyle,
-            boxShadow: `0 25px 60px rgba(0,0,0,0.95), 0 0 35px -8px ${dominantColor}50, inset 0 1px 1.5px rgba(255,255,255,0.3)`
+            boxShadow: `0 25px 60px rgba(0,0,0,0.95), 0 0 35px -8px ${dominantColor}50`
           }}
         >
+          <div
+            className="lumen-glass-backdrop bg-gradient-to-b from-neutral-900/98 via-neutral-950/98 to-black/98 backdrop-blur-2xl border border-white/25"
+            style={{ boxShadow: 'inset 0 1px 1.5px rgba(255,255,255,0.3)' }}
+          />
+          <div className="relative z-10">
           {/* Header */}
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
             <div className="flex items-center gap-2 min-w-0 pr-2">
@@ -298,6 +303,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
             <Check className="w-4 h-4 stroke-[2.5]" />
             <span>Confirm Rating ({ratingScore.toFixed(1)} ★)</span>
           </button>
+          </div>
         </div>
       )}
 
@@ -307,29 +313,34 @@ export const MobileMiniPlayer: React.FC<Props> = ({
         role="button"
         tabIndex={0}
         aria-label="Open Playlist / Player Deck"
-        className={`fixed left-3 right-3 max-w-md mx-auto z-40 rounded-[24px] bg-gradient-to-b from-[#161924]/92 via-[#0E1119]/95 to-black/96 backdrop-blur-3xl border border-white/20 ${isNarrowPhone ? 'px-2.5 py-2' : 'px-3 py-2.5'} shadow-2xl flex items-center justify-between cursor-pointer active:scale-[0.98] overflow-hidden select-none transition-all duration-300 ease-out`}
+        className={`fixed left-3 right-3 max-w-md mx-auto z-40 rounded-[24px] ${isNarrowPhone ? 'px-2.5 py-2' : 'px-3 py-2.5'} shadow-2xl flex items-center justify-between cursor-pointer active:scale-[0.98] select-none transition-all duration-300 ease-out`}
         style={{
           bottom: miniBottomStyle,
-          boxShadow: `0 16px 38px -6px rgba(0, 0, 0, 0.92), inset 0 1px 1px 0 rgba(255, 255, 255, 0.28), 0 0 22px -6px ${dominantColor}35`
+          boxShadow: `0 16px 38px -6px rgba(0, 0, 0, 0.92), 0 0 22px -6px ${dominantColor}35`
         }}
       >
-        {/* Specular Liquid Glass Top Refraction Sheen */}
-        <div className="absolute top-0 left-0 right-0 h-4 bg-gradient-to-b from-white/20 via-white/[0.05] to-transparent pointer-events-none" />
+        <div
+          className="lumen-glass-backdrop bg-gradient-to-b from-[#161924]/92 via-[#0E1119]/95 to-black/96 backdrop-blur-2xl border border-white/20"
+          style={{ boxShadow: 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.28)' }}
+        >
+          {/* Specular Liquid Glass Top Refraction Sheen */}
+          <div className="absolute top-0 left-0 right-0 h-4 bg-gradient-to-b from-white/20 via-white/[0.05] to-transparent pointer-events-none" />
 
-        {/* Top Scrubber Line */}
-        <div className="absolute top-0 left-3 right-3 h-[2px] bg-white/10 rounded-full overflow-hidden">
-          <div 
-            className="h-full transition-all duration-200 rounded-full"
-            style={{ 
-              width: `${progressPercent}%`, 
-              backgroundColor: dominantColor,
-              boxShadow: `0 0 10px ${dominantColor}`
-            }}
-          />
+          {/* Top Scrubber Line */}
+          <div className="absolute top-0 left-3 right-3 h-[2px] bg-white/10 rounded-full overflow-hidden">
+            <div 
+              className="h-full transition-all duration-200 rounded-full"
+              style={{ 
+                width: `${progressPercent}%`, 
+                backgroundColor: dominantColor,
+                boxShadow: `0 0 10px ${dominantColor}`
+              }}
+            />
+          </div>
         </div>
 
         {/* Left: Album Cover Art with dynamic glow */}
-        <div className={`relative ${isNarrowPhone ? 'w-9 h-9 mr-2' : 'w-11 h-11 mr-3'} rounded-2xl overflow-hidden bg-black/60 border border-white/25 flex-shrink-0 shadow-lg`}>
+        <div className={`relative z-10 ${isNarrowPhone ? 'w-9 h-9 mr-2' : 'w-11 h-11 mr-3'} rounded-2xl overflow-hidden bg-black/60 border border-white/25 flex-shrink-0 shadow-lg`}>
           <CoverImage 
             src={currentTrack.artworkUrl} 
             alt={currentTrack.title} 
@@ -355,7 +366,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
         </div>
 
         {/* Middle: Track Title & Artist */}
-        <div className="flex-1 min-w-0 pr-2">
+        <div className="relative z-10 flex-1 min-w-0 pr-2">
           <div className="flex items-center gap-1.5">
             <h4 className="text-xs font-bold text-white truncate tracking-tight">
               {currentTrack.title}
@@ -382,7 +393,7 @@ export const MobileMiniPlayer: React.FC<Props> = ({
 
         {/* Right: Controls (Rate, Mix Next, Play/Pause, SkipForward) */}
         <div 
-          className="flex items-center gap-1 flex-shrink-0"
+          className="relative z-10 flex items-center gap-1 flex-shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Mobile Compact Song Rating Trigger (Star icon only when unrated so full song title fits!) */}

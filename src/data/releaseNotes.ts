@@ -31,6 +31,23 @@ export const STORAGE_KEY_LAST_SEEN_VERSION = 'lumen_whats_new_dismissed_version_
 export const STORAGE_KEY_WELCOME_SEEN = 'lumen_first_time_guide_dismissed_v1';
 
 export const APP_RELEASE_NOTES: Record<string, ReleaseNoteEntry> = {
+  '2.6.3': {
+    version: '2.6.3',
+    headline: 'Crisp Curved Glass Corners Across Desktop, Mobile & Web',
+    subtitle: 'Removed sharp rectangular corner seams and shadow clipping around curved glass icons, playlists, mini-players, and navigation bars on Electron, Android, and Web.',
+    dateLabel: 'Version 2.6.3',
+    highlights: [
+      {
+        id: 'crisp-curved-liquid-glass',
+        badge: 'VISUAL POLISH',
+        title: 'Clean Rounded Liquid Glass Without Square Edge Seams',
+        description:
+          'Separated outer elevation shadows from radial-masked backdrop blur layers across Playlists, Mini-Players, Bottom Navigation, Dynamic Island, and profile buttons.',
+        whereToFind: 'Active across Desktop, Mobile & Web',
+        accent: '#06b6d4'
+      }
+    ]
+  },
   '2.6.2': {
     version: '2.6.2',
     headline: 'Pass the Aux Live Sync Fixed & Hosted Web Clean Startup',

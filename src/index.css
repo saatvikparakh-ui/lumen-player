@@ -232,14 +232,26 @@ body.tv-mode {
 
 /* ==========================================================================
    APPLE VISIONOS 3D LIQUID GLASS AESTHETICS (PURE LUMINOUS REFLECTIONS)
+   Note: Avoid coupling `overflow: hidden` + `backdrop-filter` + outer `box-shadow`
+   without explicit GPU clipping (`-webkit-mask-image` / separated blur layer),
+   which causes Chromium/Skia to draw faint square corner seams outside curved borders.
    ========================================================================== */
+.lumen-glass-backdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: -webkit-radial-gradient(white, black);
+  mask-image: radial-gradient(white, black);
+}
+
 .liquid-glass-slab {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0.02) 100%);
-  backdrop-filter: blur(40px) saturate(190%);
-  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.24);
   background-clip: padding-box;
-  overflow: hidden;
   box-shadow: 
     0 12px 32px -8px rgba(6, 182, 212, 0.14),
     0 2px 8px 0 rgba(255, 255, 255, 0.05),
@@ -249,11 +261,10 @@ body.tv-mode {
 
 .liquid-glass-card {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.015) 100%);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
   border: 1px solid rgba(255, 255, 255, 0.20);
   background-clip: padding-box;
-  overflow: hidden;
   box-shadow: 
     0 8px 20px -4px rgba(6, 182, 212, 0.12),
     0 2px 4px 0 rgba(255, 255, 255, 0.04),
@@ -264,11 +275,10 @@ body.tv-mode {
 /* 3D Apple-Style Liquid Glass Elements with Pure Optical Refraction & Zero Square Edge Seams */
 .apple-glass-icon {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.10) 50%, rgba(255, 255, 255, 0.04) 100%);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.28);
   background-clip: padding-box;
-  overflow: hidden;
   box-shadow: 
     0 4px 16px -2px rgba(6, 182, 212, 0.16),
     inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.75),
@@ -278,11 +288,10 @@ body.tv-mode {
 
 .apple-glass-pill {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(255, 255, 255, 0.02) 100%);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.22);
   background-clip: padding-box;
-  overflow: hidden;
   box-shadow: 
     0 4px 14px -2px rgba(6, 182, 212, 0.12),
     inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.60),
@@ -292,11 +301,10 @@ body.tv-mode {
 
 .apple-glass-btn {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.03) 100%);
-  backdrop-filter: blur(30px) saturate(190%);
-  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.26);
   background-clip: padding-box;
-  overflow: hidden;
   box-shadow: 
     0 6px 20px -3px rgba(6, 182, 212, 0.18),
     inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.70),
@@ -324,11 +332,10 @@ body.tv-mode {
 
 .apple-glass-card-interactive {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0.015) 100%);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
   border: 1px solid rgba(255, 255, 255, 0.22);
   background-clip: padding-box;
-  overflow: hidden;
   box-shadow: 
     0 8px 22px -4px rgba(6, 182, 212, 0.14),
     inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.60),

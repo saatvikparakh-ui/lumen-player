@@ -212,12 +212,17 @@ export const TopDynamicIsland: React.FC<Props> = ({
         style={{ WebkitAppRegion: 'no-drag' } as any}
       >
         <div
-          className="relative flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#090c13]/88 border border-white/[0.18] backdrop-blur-md transition-all duration-250 shadow-2xl"
+          className="relative flex items-center gap-2.5 px-3.5 py-1.5 rounded-full transition-all duration-250 shadow-2xl"
           style={{
             WebkitAppRegion: 'no-drag',
-            boxShadow: `inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 12px 32px -6px rgba(0, 0, 0, 0.72), 0 0 24px -8px ${dominantColor}50`
+            boxShadow: `0 12px 32px -6px rgba(0, 0, 0, 0.72), 0 0 24px -8px ${dominantColor}50`
           } as any}
         >
+          <div
+            className="lumen-glass-backdrop bg-[#090c13]/88 border border-white/[0.18] backdrop-blur-md"
+            style={{ boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.22)' }}
+          />
+          <div className="relative z-10 flex items-center gap-2.5">
           {/* Crisp Brand Logo & Wordmark */}
           <div className="flex items-center gap-2 pl-0.5 pr-2.5 py-0.5 border-r border-white/15 select-none">
             <div className="relative w-6 h-6 rounded-lg overflow-hidden border border-white/25 shadow-sm flex-shrink-0 bg-black">
@@ -388,6 +393,7 @@ export const TopDynamicIsland: React.FC<Props> = ({
               </button>
             </div>
           )}
+          </div>
         </div>
 
         {/* Live Instant Categorized Search Dropdown (Apple VisionOS Glass) */}
