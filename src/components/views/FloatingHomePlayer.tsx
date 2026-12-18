@@ -177,7 +177,7 @@ export const FloatingHomePlayer: React.FC<Props> = ({
       {/* Top Drag & Sizing Bar */}
       <div 
         onMouseDown={handleMouseDown}
-        className="flex items-center justify-between pb-2 mb-2 border-b border-white/10"
+        className="relative z-10 flex items-center justify-between pb-2 mb-2 border-b border-white/10"
       >
         <div className="flex items-center gap-1.5 text-white/50 text-[10px] font-mono tracking-widest uppercase">
           <Move className="w-3 h-3 text-lumen-cyan" />

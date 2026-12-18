@@ -160,6 +160,7 @@ export const BottomTransportDock: React.FC<Props> = ({
             boxShadow: `inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.6), inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.12), inset 0 0 20px 0 rgba(255, 255, 255, 0.05)`
           }}
         />
+      <div className="relative z-10 flex items-center gap-2 sm:gap-4">
       {/* If phone: show compact artwork + title tapable to open player */}
       {isPhone && currentTrack && (
         <div 
@@ -317,6 +318,7 @@ export const BottomTransportDock: React.FC<Props> = ({
           <ListMusic className="w-4 h-4" />
         </button>
       )}
+      </div>
       </div>
     </div>
   );

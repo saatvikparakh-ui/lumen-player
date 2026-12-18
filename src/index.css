@@ -239,6 +239,7 @@ body.tv-mode {
 .lumen-glass-backdrop {
   position: absolute;
   inset: 0;
+  z-index: 0;
   border-radius: inherit;
   overflow: hidden;
   pointer-events: none;

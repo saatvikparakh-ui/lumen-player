@@ -1429,7 +1429,7 @@ export const PlaylistView: React.FC<Props> = ({
                                 onPlayTrack(tr, hubTopPlayedTracks);
                               }}
                               aria-label={`Play ${tr.title}`}
-                              className="relative w-[92px] h-[92px] rounded-[22px] overflow-hidden shrink-0 active:scale-95 transition-transform cursor-pointer group"
+                              className="relative z-10 w-[92px] h-[92px] rounded-[22px] overflow-hidden shrink-0 active:scale-95 transition-transform cursor-pointer group"
                               style={{
                                 transform:
                                   tIdx === 0
@@ -1478,7 +1478,7 @@ export const PlaylistView: React.FC<Props> = ({
                                 onPlayTrack(tr, hubTopPlayedTracks);
                               }}
                               aria-label={`Play ${tr.title}`}
-                              className="relative w-[92px] h-[92px] rounded-[22px] overflow-hidden shrink-0 active:scale-95 transition-transform cursor-pointer group"
+                              className="relative z-10 w-[92px] h-[92px] rounded-[22px] overflow-hidden shrink-0 active:scale-95 transition-transform cursor-pointer group"
                               style={{
                                 transform: 'perspective(600px) rotateX(4deg)',
                                 boxShadow: '0 12px 24px -4px rgba(0,0,0,0.62)'
@@ -4391,7 +4391,7 @@ export const PlaylistView: React.FC<Props> = ({
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center text-white/30 text-xs text-center p-6 my-auto">
+                <div className="relative z-10 flex flex-col items-center justify-center text-white/30 text-xs text-center p-6 my-auto">
                   <Disc3 className="w-12 h-12 mb-3 stroke-[1.5]" />
                   <span className="font-semibold text-white/50">No Track Playing</span>
                   <span className="text-[11px] mt-1">Select any song to start playback</span>

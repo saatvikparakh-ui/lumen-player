@@ -31,6 +31,23 @@ export const STORAGE_KEY_LAST_SEEN_VERSION = 'lumen_whats_new_dismissed_version_
 export const STORAGE_KEY_WELCOME_SEEN = 'lumen_first_time_guide_dismissed_v1';
 
 export const APP_RELEASE_NOTES: Record<string, ReleaseNoteEntry> = {
+  '2.6.4': {
+    version: '2.6.4',
+    headline: 'Mini-Player Dock & Glass Layering Fix',
+    subtitle: 'Fixed a z-index stacking issue where controls inside the bottom desktop transport bar sat behind the Liquid Glass backdrop until hovered.',
+    dateLabel: 'Version 2.6.4',
+    highlights: [
+      {
+        id: 'transport-dock-zindex-fix',
+        badge: 'BUG FIX',
+        title: 'All Transport Controls Always Visible',
+        description:
+          'Play/Pause, Skip, Heart, Volume, Lyrics, Share, and Queue icons inside the bottom transport dock and floating player now render strictly above the blurred glass backdrop.',
+        whereToFind: 'Desktop & Web Mini-Player Bar',
+        accent: '#06b6d4'
+      }
+    ]
+  },
   '2.6.3': {
     version: '2.6.3',
     headline: 'Crisp Curved Glass Corners Across Desktop, Mobile & Web',
