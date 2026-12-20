@@ -129,7 +129,9 @@ const SPAM_ARTISTS_SET = new Set([
 const SPAM_TITLE_REGEX = /workout\s*mix|workout\s*remix|35\s*top\s*hits|50\s*jahre|top\s*hits\s*20\d\d|billboard\s*hot|gym\s*remix|fitness\s*mix|cardio\s*remix|spinning\s*mix|greatest\s*hits\s*compilation|running\s*remix|karaoke\s*version|tribute\s*version|originally\s*performed\s*by|dinner\s*music|hits\s*on\s*piano/i;
 
 export class TasteEngineServiceClass {
-  private eventsKey = 'lumen_listening_events_log';
+  // Isolated from RatingAndStatsService's canonical listening stats log so TasteEngine
+  // can NEVER truncate or overwrite permanent listening history.
+  private eventsKey = 'lumen_taste_signals_v1';
   private profileKey = 'lumen_taste_profile_cache';
   private exclusionsKey = 'lumen_taste_exclusions';
   private events: ListeningEvent[] = [];
@@ -154,7 +156,14 @@ export class TasteEngineServiceClass {
       }
       const savedEv = localStorage.getItem(this.eventsKey);
       if (savedEv) {
-        this.events = JSON.parse(savedEv).slice(-200); // Keep last 200 events
+        this.events = JSON.parse(savedEv).slice(-300); // Taste signals only
+      } else {
+        // One-time read-only seed from legacy shared key (never mutates it)
+        const legacyEv = localStorage.getItem('lumen_listening_events_log');
+        if (legacyEv) {
+          this.events = JSON.parse(legacyEv).slice(-300);
+          localStorage.setItem(this.eventsKey, JSON.stringify(this.events));
+        }
       }
       const savedProf = localStorage.getItem(this.profileKey);
       if (savedProf) {
@@ -165,7 +174,7 @@ export class TasteEngineServiceClass {
 
   private saveEvents() {
     try {
-      localStorage.setItem(this.eventsKey, JSON.stringify(this.events.slice(-200)));
+      localStorage.setItem(this.eventsKey, JSON.stringify(this.events.slice(-300)));
     } catch (_) {}
   }
 

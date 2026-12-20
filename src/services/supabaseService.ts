@@ -1913,6 +1913,170 @@ class SupabaseServiceClass {
   }
 
   // =========================================================================
+  // 6B. LISTENING STATS LEDGER & WINDOW-ISOLATED ROLLUPS
+  // =========================================================================
+
+  private listeningTablesDisabled = false;
+
+  public async syncListeningEvents(
+    userId: string,
+    events: Array<{
+      id?: string;
+      sessionId?: string;
+      trackId: string;
+      title?: string;
+      artist?: string;
+      album?: string;
+      genre?: string;
+      artworkUrl?: string | null;
+      eventType: string;
+      listenDurationSec: number;
+      totalDurationSec?: number;
+      timestamp: number;
+      source?: string;
+      platform?: string;
+    }>
+  ): Promise<{ syncedIds: string[]; ok: boolean }> {
+    const client = this.getClient();
+    if (!client || !userId || this.listeningTablesDisabled || !events.length) {
+      return { syncedIds: [], ok: false };
+    }
+
+    try {
+      const rows = events
+        .filter(ev => ev && ev.trackId && (ev.sessionId || ev.id))
+        .map(ev => ({
+          event_id: String(ev.sessionId || ev.id),
+          user_id: userId,
+          track_id: ev.trackId,
+          title: ev.title || 'Unknown Track',
+          artist: ev.artist || 'Unknown Artist',
+          album: ev.album || null,
+          genre: ev.genre || null,
+          artwork_url: ev.artworkUrl || null,
+          event_type: ev.eventType || 'play',
+          listened_seconds: Math.max(0, Math.round(Number(ev.listenDurationSec) || 0)),
+          track_duration_seconds: Math.max(0, Math.round(Number(ev.totalDurationSec) || 0)),
+          played_at: new Date(ev.timestamp || Date.now()).toISOString(),
+          source: ev.source || 'player',
+          client_platform: ev.platform || 'web'
+        }));
+
+      if (!rows.length) return { syncedIds: [], ok: true };
+
+      const { error } = await client
+        .from('listening_events')
+        .upsert(rows, { onConflict: 'event_id' });
+
+      if (error) {
+        const msg = String(error?.message || error?.code || '');
+        if (msg.includes('42P01') || msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          this.listeningTablesDisabled = true;
+        }
+        return { syncedIds: [], ok: false };
+      }
+
+      return { syncedIds: rows.map(r => r.event_id), ok: true };
+    } catch {
+      return { syncedIds: [], ok: false };
+    }
+  }
+
+  public async fetchListeningEvents(userId: string, limit: number = 5000): Promise<any[] | null> {
+    const client = this.getClient();
+    if (!client || !userId || this.listeningTablesDisabled) return null;
+
+    try {
+      const { data, error } = await client
+        .from('listening_events')
+        .select('*')
+        .eq('user_id', userId)
+        .order('played_at', { ascending: false })
+        .limit(limit);
+
+      if (error) {
+        const msg = String(error?.message || error?.code || '');
+        if (msg.includes('42P01') || msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          this.listeningTablesDisabled = true;
+        }
+        return null;
+      }
+
+      if (!Array.isArray(data)) return [];
+      return data.map((row: any) => ({
+        id: row.event_id,
+        sessionId: row.event_id,
+        trackId: row.track_id,
+        title: row.title || 'Unknown Track',
+        artist: row.artist || 'Unknown Artist',
+        album: row.album || undefined,
+        genre: row.genre || undefined,
+        artworkUrl: row.artwork_url || null,
+        eventType: row.event_type || 'play',
+        listenDurationSec: Number(row.listened_seconds) || 0,
+        totalDurationSec: Number(row.track_duration_seconds) || 0,
+        timestamp: row.played_at ? Date.parse(row.played_at) : Date.now(),
+        source: row.source || 'player',
+        platform: row.client_platform || 'web'
+      }));
+    } catch {
+      return null;
+    }
+  }
+
+  public async saveUserListeningRollup(userId: string, periodKey: string, stats: any): Promise<boolean> {
+    const client = this.getClient();
+    if (!client || !userId || !periodKey || this.listeningTablesDisabled) return false;
+
+    try {
+      const { error } = await client
+        .from('user_listening_rollups')
+        .upsert({
+          user_id: userId,
+          period_key: periodKey,
+          stats_json: stats || {},
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'user_id,period_key' });
+
+      if (error) {
+        const msg = String(error?.message || error?.code || '');
+        if (msg.includes('42P01') || msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          this.listeningTablesDisabled = true;
+        }
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public async fetchUserListeningRollup(userId: string, periodKey: string): Promise<any | null> {
+    const client = this.getClient();
+    if (!client || !userId || !periodKey || this.listeningTablesDisabled) return null;
+
+    try {
+      const { data, error } = await client
+        .from('user_listening_rollups')
+        .select('stats_json')
+        .eq('user_id', userId)
+        .eq('period_key', periodKey)
+        .maybeSingle();
+
+      if (error) {
+        const msg = String(error?.message || error?.code || '');
+        if (msg.includes('42P01') || msg.includes('PGRST205') || msg.includes('does not exist') || msg.includes('404')) {
+          this.listeningTablesDisabled = true;
+        }
+        return null;
+      }
+      return data?.stats_json || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // =========================================================================
   // 7. AUTO-MIGRATE LOCAL DATA TO SUPABASE (Profiles, Tier Lists, Album Clubs)
   // =========================================================================
 

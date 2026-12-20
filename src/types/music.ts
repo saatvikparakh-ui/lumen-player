@@ -163,33 +163,77 @@ export interface SongRating {
 }
 
 export interface ListeningStats {
-  window: '30d' | '90d' | 'all';
+  window: '7d' | '30d' | '90d' | 'all';
+  sync_status?: 'synced' | 'pending' | 'local';
+  pending_events?: number;
   summary?: {
     total_plays: number;
     qualified_plays: number;
     completion_rate_percent: number;
     total_listening_duration_seconds: number;
+    total_listening_duration_minutes?: number;
     total_listening_duration_formatted: string;
+    unique_tracks?: number;
+    unique_artists?: number;
+    active_days?: number;
+    current_streak_days?: number;
+    longest_streak_days?: number;
+    repeat_score_percent?: number;
   };
   top_songs: Array<{
     song_id: string;
     title: string;
     artist: string;
+    album?: string;
+    artwork_url?: string | null;
     play_count: number;
     total_duration_seconds?: number;
+    total_duration_minutes?: number;
+    total_duration_formatted?: string;
     rating_formatted?: string | null;
   }>;
   top_artists?: Array<{
     artist: string;
+    artwork_url?: string | null;
     play_count: number;
     total_duration_seconds: number;
+    total_duration_minutes?: number;
     total_duration_formatted: string;
+  }>;
+  top_albums?: Array<{
+    album: string;
+    artist: string;
+    artwork_url?: string | null;
+    play_count: number;
+    total_duration_seconds: number;
+    total_duration_minutes?: number;
+    total_duration_formatted: string;
+  }>;
+  top_genres?: Array<{
+    genre: string;
+    play_count: number;
+    total_duration_seconds: number;
+    total_duration_minutes?: number;
+    total_duration_formatted: string;
+    share_percent: number;
+  }>;
+  time_of_day?: Array<{
+    bucket: 'Morning' | 'Afternoon' | 'Evening' | 'Late Night';
+    label: string;
+    play_count: number;
+    total_duration_seconds: number;
+    total_duration_minutes?: number;
+    total_duration_formatted: string;
+    share_percent: number;
   }>;
   top_duration_songs: Array<{
     song_id: string;
     title: string;
     artist: string;
+    artwork_url?: string | null;
+    play_count?: number;
     total_duration_seconds: number;
+    total_duration_minutes?: number;
     total_duration_formatted?: string;
   }>;
   chronological_log: Array<{

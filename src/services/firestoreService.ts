@@ -3307,16 +3307,19 @@ class FirestoreServiceClass {
   }
 
   /**
-   * Persists listening stats to Firestore for cross-device synchronization
+   * Persists listening stats to Firestore for cross-device synchronization.
+   * Uses a window-scoped document (`summary_${window}`) so viewing 30d NEVER overwrites All Time.
    */
-  public async saveUserListeningStats(userId: string, stats: any): Promise<void> {
+  public async saveUserListeningStats(userId: string, stats: any, windowKey: string = 'all'): Promise<void> {
     const db = this.getDb();
     if (!db || !userId) return;
 
     try {
-      const sRef = doc(db, 'users', userId, 'stats', 'summary');
+      const safeWin = ['7d', '30d', '90d', 'all'].includes(windowKey) ? windowKey : 'all';
+      const sRef = doc(db, 'users', userId, 'stats', `summary_${safeWin}`);
       await setDoc(sRef, {
         userId,
+        window: safeWin,
         stats: stats || {},
         updatedAt: Date.now()
       }, { merge: true });
@@ -3326,17 +3329,26 @@ class FirestoreServiceClass {
   }
 
   /**
-   * Retrieves listening stats from Firestore
+   * Retrieves window-isolated listening stats from Firestore
    */
-  public async getUserListeningStats(userId: string): Promise<any | null> {
+  public async getUserListeningStats(userId: string, windowKey: string = 'all'): Promise<any | null> {
     const db = this.getDb();
     if (!db || !userId) return null;
 
     try {
-      const sRef = doc(db, 'users', userId, 'stats', 'summary');
+      const safeWin = ['7d', '30d', '90d', 'all'].includes(windowKey) ? windowKey : 'all';
+      const sRef = doc(db, 'users', userId, 'stats', `summary_${safeWin}`);
       const snap = await getDoc(sRef);
       if (snap.exists()) {
         return snap.data().stats || null;
+      }
+      // Graceful fallback for legacy single summary document
+      if (safeWin === 'all') {
+        const legacyRef = doc(db, 'users', userId, 'stats', 'summary');
+        const legacySnap = await getDoc(legacyRef);
+        if (legacySnap.exists()) {
+          return legacySnap.data().stats || null;
+        }
       }
     } catch (e) {
       console.warn('[Firestore] getUserListeningStats error:', e);

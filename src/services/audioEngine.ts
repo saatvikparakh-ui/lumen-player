@@ -126,6 +126,16 @@ export class AudioEngine {
   private static lastNativeTimeSampleMs = 0;
   private static lastSavedPosition = 0;
   private static currentTrackLogged = false;
+  private static currentTrackSessionId: string | null = null;
+  private static currentTrackSessionTrackId: string | null = null;
+
+  private static getOrCreateTrackSessionId(trackId?: string): string {
+    if (!this.currentTrackSessionId || (trackId && this.currentTrackSessionTrackId !== trackId)) {
+      this.currentTrackSessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      this.currentTrackSessionTrackId = trackId || null;
+    }
+    return this.currentTrackSessionId;
+  }
   private static hasInitializedNativeBridge = false;
 
   // Runaway skipping protection & zero-lag race guards
@@ -1508,18 +1518,23 @@ export class AudioEngine {
   }
 
   /**
-   * Flushes any meaningful in-progress listen (>10s) to RatingAndStatsService
-   * when the user opens Listening Statistics, so active listening shows up immediately
-   * without double-counting when the song later finishes.
+   * Flushes any meaningful in-progress listen (>=5s) to RatingAndStatsService
+   * when the user opens Listening Statistics, WITHOUT marking the track logged
+   * so the remaining minutes continue accumulating and upsert cleanly on finish.
    */
   public static flushActiveListeningTelemetry(): void {
     if (!this.currentTrack || this.currentTrackLogged) return;
     const listened = Math.round(this.currentTrackAccumulatedSeconds);
-    if (listened < 10) return;
+    if (listened < 5) return;
     const totalDur = this.currentTrack.actualMediaDuration || this.currentTrack.duration || 180;
     const isNearlyDone = totalDur > 0 && listened >= totalDur * 0.8;
-    this.currentTrackLogged = true;
-    RatingAndStatsService.reportPlaybackEvent(this.currentTrack, listened, isNearlyDone ? 'completed' : 'skipped');
+    const sessionId = this.getOrCreateTrackSessionId(this.currentTrack.id);
+    RatingAndStatsService.reportPlaybackEvent(
+      this.currentTrack,
+      listened,
+      isNearlyDone ? 'completed' : 'skipped',
+      sessionId
+    );
   }
 
   private static finishTrackTelemetry(track: Track | null, status: 'completed' | 'skipped'): void {
@@ -1527,8 +1542,11 @@ export class AudioEngine {
     this.currentTrackLogged = true;
     const listened = this.currentTrackAccumulatedSeconds;
     const totalDur = track.actualMediaDuration || track.duration || 180;
+    const sessionId = this.getOrCreateTrackSessionId(track.id);
+    this.currentTrackSessionId = null;
+    this.currentTrackSessionTrackId = null;
     if (listened >= 1) {
-      RatingAndStatsService.reportPlaybackEvent(track, listened, status);
+      RatingAndStatsService.reportPlaybackEvent(track, listened, status, sessionId);
       if (status === 'completed') {
         TasteEngineService.recordPlaybackComplete(track);
         AutoplayService.recordEvent({

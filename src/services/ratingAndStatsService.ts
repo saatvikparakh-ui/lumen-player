@@ -2,7 +2,7 @@ import { Track, SongRating, ListeningStats, FriendUser, CatalogComparison, SongS
 import { ApiClient } from './apiClient';
 import { FirestoreService } from './firestoreService';
 import { SupabaseService } from './supabaseService';
-import { aggregateListeningEvents, RawListeningEvent } from './listeningStatsLogic';
+import { aggregateListeningEvents, deduplicateListeningEvents, RawListeningEvent, StatsWindow } from './listeningStatsLogic';
 
 type RatingChangeListener = (songId: string, rating: string | null) => void;
 
@@ -422,92 +422,237 @@ class RatingAndStatsServiceImpl {
     return list.sort((a: any, b: any) => (b.score || 0) - (a.score || 0));
   }
 
+  // --- Per-User Persistent Listening Ledger & Cloud Sync ---
+  private getStatsUserKey(): string {
+    const raw = (this.currentUserId || 'guest').toLowerCase().trim().replace(/[^a-z0-9_-]/g, '_');
+    return raw || 'guest';
+  }
+
+  private getEventsStorageKey(): string {
+    return `lumen_listening_events_v2_${this.getStatsUserKey()}`;
+  }
+
+  private getPendingStorageKey(): string {
+    return `lumen_listening_pending_v2_${this.getStatsUserKey()}`;
+  }
+
+  private detectClientPlatform(): 'web' | 'desktop' | 'android' {
+    try {
+      const cap = (window as any)?.Capacitor;
+      if (cap?.isNativePlatform?.() || cap?.getPlatform?.() === 'android') return 'android';
+      if ((window as any)?.electronAPI || navigator.userAgent.toLowerCase().includes('electron')) return 'desktop';
+    } catch {}
+    return 'web';
+  }
+
+  private loadLocalListeningEvents(): RawListeningEvent[] {
+    try {
+      const key = this.getEventsStorageKey();
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return deduplicateListeningEvents(parsed);
+      }
+
+      // One-time read-only migration from legacy shared key (never mutates legacy key)
+      const migFlagKey = `lumen_stats_migrated_v2_${this.getStatsUserKey()}`;
+      if (!localStorage.getItem(migFlagKey)) {
+        const legacyRaw = localStorage.getItem('lumen_listening_events_log');
+        localStorage.setItem(migFlagKey, '1');
+        if (legacyRaw) {
+          const legacyParsed = JSON.parse(legacyRaw);
+          if (Array.isArray(legacyParsed) && legacyParsed.length > 0) {
+            const migrated = deduplicateListeningEvents(legacyParsed).slice(-10000);
+            localStorage.setItem(key, JSON.stringify(migrated));
+            return migrated;
+          }
+        }
+      }
+    } catch {}
+    return [];
+  }
+
+  private saveLocalListeningEvents(events: RawListeningEvent[]): RawListeningEvent[] {
+    const clean = deduplicateListeningEvents(events).slice(-10000);
+    try {
+      localStorage.setItem(this.getEventsStorageKey(), JSON.stringify(clean));
+    } catch {
+      // Storage quota safeguard: trim oldest half if browser quota is hit
+      try {
+        localStorage.setItem(this.getEventsStorageKey(), JSON.stringify(clean.slice(-3000)));
+      } catch {}
+    }
+    return clean;
+  }
+
+  private loadPendingEvents(): RawListeningEvent[] {
+    try {
+      const raw = localStorage.getItem(this.getPendingStorageKey());
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return deduplicateListeningEvents(parsed);
+      }
+    } catch {}
+    return [];
+  }
+
+  private savePendingEvents(events: RawListeningEvent[]): void {
+    try {
+      const clean = deduplicateListeningEvents(events).slice(-500);
+      localStorage.setItem(this.getPendingStorageKey(), JSON.stringify(clean));
+    } catch {}
+  }
+
+  public async flushPendingListeningEvents(): Promise<{ synced: number; remaining: number; ok: boolean }> {
+    const pending = this.loadPendingEvents();
+    if (!this.currentUserId || this.currentUserId.startsWith('gst_') || pending.length === 0) {
+      return { synced: 0, remaining: pending.length, ok: false };
+    }
+    const res = await SupabaseService.syncListeningEvents(this.currentUserId, pending);
+    if (res.ok && res.syncedIds.length > 0) {
+      const syncedSet = new Set(res.syncedIds);
+      const remaining = pending.filter(ev => !syncedSet.has(String(ev.sessionId || ev.id)));
+      this.savePendingEvents(remaining);
+      return { synced: res.syncedIds.length, remaining: remaining.length, ok: true };
+    }
+    return { synced: 0, remaining: pending.length, ok: false };
+  }
+
   // --- Playback Telemetry Tracking ---
   async reportPlaybackEvent(
     track: Track,
     listenedDurationSeconds: number,
-    status: 'completed' | 'skipped' = 'completed'
+    status: 'completed' | 'skipped' = 'completed',
+    sessionId?: string
   ): Promise<void> {
     if (!track || !track.id) return;
     try {
-      // 1. Immediately log event into local persistent storage for reliable offline listening statistics
-      const eventLogKey = 'lumen_listening_events_log';
-      let events: any[] = [];
-      try {
-        const raw = localStorage.getItem(eventLogKey);
-        if (raw) events = JSON.parse(raw);
-      } catch (_) {}
+      const trackDur = track.actualMediaDuration && track.actualMediaDuration > 10
+        ? Math.round(track.actualMediaDuration)
+        : (track.duration && track.duration > 10 ? Math.round(track.duration) : 180);
 
-      const trackDur = track.duration && track.duration > 10 ? track.duration : 210;
-      const actualListenSec = Math.max(1, Math.round(listenedDurationSeconds || (status === 'completed' ? trackDur : 30)));
+      // HONEST duration: never invent 30s on 0s skips!
+      const rawSec = Number(listenedDurationSeconds);
+      const actualListenSec = Number.isFinite(rawSec) && rawSec > 0
+        ? Math.round(rawSec)
+        : (status === 'completed' ? trackDur : 0);
 
-      events.push({
-        id: `ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      if (actualListenSec < 1) return;
+
+      const eventKey = sessionId || `ev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const ev: RawListeningEvent = {
+        id: eventKey,
+        sessionId: eventKey,
         trackId: track.id,
-        title: track.title,
-        artist: track.artist,
-        eventType: status === 'completed' ? 'complete' : 'play',
+        title: track.title || 'Unknown Track',
+        artist: track.artist || 'Unknown Artist',
+        album: track.album || undefined,
+        genre: (track as any).genre || undefined,
+        artworkUrl: track.artworkUrl || null,
+        eventType: status === 'completed' ? 'complete' : (actualListenSec >= 30 ? 'qualified' : 'skipped'),
         listenDurationSec: actualListenSec,
         totalDurationSec: trackDur,
-        timestamp: Date.now()
-      });
+        timestamp: Date.now(),
+        source: 'player',
+        platform: this.detectClientPlatform()
+      };
 
-      if (events.length > 2000) events = events.slice(events.length - 2000);
-      try {
-        localStorage.setItem(eventLogKey, JSON.stringify(events));
-      } catch (_) {}
+      // 1. Persist immediately into user-scoped v2 ledger (up to 10,000 events, isolated from TasteEngine)
+      const events = this.loadLocalListeningEvents();
+      events.push(ev);
+      this.saveLocalListeningEvents(events);
 
-      // 2. Also dispatch to local server API if running
-      await fetch(ApiClient.resolveUrl('/api/playback/event'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: this.currentUserId,
-          songId: track.id,
-          duration: trackDur,
-          listenedDuration: actualListenSec,
-          status,
-          track: {
-            id: track.id,
-            title: track.title,
-            artist: track.artist,
-            album: track.album,
-            duration: trackDur
-          }
-        })
-      });
+      // 2. Queue for idempotent Supabase cloud sync (signed-in users)
+      if (this.currentUserId && !this.currentUserId.startsWith('gst_')) {
+        const pending = this.loadPendingEvents();
+        pending.push(ev);
+        this.savePendingEvents(pending);
+        this.flushPendingListeningEvents().catch(() => {});
+      }
+
+      // 3. Also dispatch to local backend API if available (non-blocking)
+      if (!ApiClient.isHostedPublicWeb()) {
+        fetch(ApiClient.resolveUrl('/api/playback/event'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: this.currentUserId,
+            songId: track.id,
+            sessionId: eventKey,
+            duration: trackDur,
+            listenedDuration: actualListenSec,
+            status,
+            track: {
+              id: track.id,
+              title: track.title,
+              artist: track.artist,
+              album: track.album,
+              duration: trackDur
+            }
+          })
+        }).catch(() => {});
+      }
     } catch (e) {
       console.warn('[RatingService] Telemetry error:', e);
     }
   }
 
   // --- Listening Statistics ---
-  async fetchListeningStats(window: '30d' | '90d' | 'all' = '30d'): Promise<ListeningStats | null> {
+  async fetchListeningStats(window: StatsWindow = '30d'): Promise<ListeningStats | null> {
     try {
       // 1. Ensure user ratings are loaded for accurate rating breakdown
       if (!this.isLoaded) {
         await this.loadUserRatings();
       }
 
-      // 2. Compute real metrics from local listening events and library telemetry
-      const localStats = this.computeListeningStats(window);
-      if (localStats && ((localStats.summary?.total_plays || 0) > 0 || (localStats.top_songs?.length || 0) > 0 || (localStats.rating_stats?.highest_rated?.length || 0) > 0)) {
-        // Sync to private Firestore summary for cross-device persistence
-        if (this.currentUserId && !this.currentUserId.startsWith('gst_')) {
-          FirestoreService.saveUserListeningStats(this.currentUserId, localStats).catch(() => {});
+      const isSignedIn = Boolean(this.currentUserId && !this.currentUserId.startsWith('gst_'));
+      let syncStatus: 'synced' | 'pending' | 'local' = isSignedIn ? 'synced' : 'local';
+      let mergedEvents = this.loadLocalListeningEvents();
+
+      // 2. Flush pending events & pull cloud ledger from Supabase (if signed in)
+      if (isSignedIn) {
+        try {
+          const flushRes = await this.flushPendingListeningEvents();
+          const cloudEvents = await SupabaseService.fetchListeningEvents(this.currentUserId, 5000);
+          if (cloudEvents && Array.isArray(cloudEvents)) {
+            if (cloudEvents.length > 0) {
+              mergedEvents = this.saveLocalListeningEvents([...mergedEvents, ...cloudEvents]);
+            }
+            syncStatus = flushRes.remaining > 0 ? 'pending' : 'synced';
+          } else {
+            syncStatus = flushRes.remaining > 0 ? 'pending' : (flushRes.ok ? 'synced' : 'local');
+          }
+        } catch {
+          syncStatus = this.loadPendingEvents().length > 0 ? 'pending' : 'local';
+        }
+      }
+
+      const pendingCount = this.loadPendingEvents().length;
+
+      // 3. Compute accurate Spotify-style metrics from deduplicated ledger (in pure MINUTES)
+      const localStats = this.computeListeningStats(window, mergedEvents);
+      localStats.sync_status = syncStatus;
+      localStats.pending_events = pendingCount;
+
+      if ((localStats.summary?.total_plays || 0) > 0 || (localStats.summary?.total_listening_duration_seconds || 0) > 0 || (localStats.rating_stats?.highest_rated?.length || 0) > 0) {
+        // Persist WINDOW-ISOLATED rollup so 30d NEVER overwrites All Time!
+        if (isSignedIn) {
+          FirestoreService.saveUserListeningStats(this.currentUserId, localStats, window).catch(() => {});
+          SupabaseService.saveUserListeningRollup(this.currentUserId, window, localStats).catch(() => {});
         }
         return localStats;
       }
 
-      // 3. Fallback: try reading cloud snapshot from Firestore
-      if (this.currentUserId && !this.currentUserId.startsWith('gst_')) {
+      // 4. Fallback for fresh device if cloud ledger is empty: load window-isolated rollup
+      if (isSignedIn) {
         try {
-          const cloudStats = await FirestoreService.getUserListeningStats(this.currentUserId);
-          if (cloudStats && cloudStats.summary) return cloudStats;
-        } catch (_) {}
+          const supaRollup = await SupabaseService.fetchUserListeningRollup(this.currentUserId, window);
+          if (supaRollup?.summary) return { ...supaRollup, sync_status: 'synced', pending_events: 0 };
+          const cloudStats = await FirestoreService.getUserListeningStats(this.currentUserId, window);
+          if (cloudStats?.summary) return { ...cloudStats, sync_status: 'synced', pending_events: 0 };
+        } catch {}
       }
 
-      // 4. Return formatted empty stats structure
       return localStats || this.getEmptyStats(window);
     } catch (e) {
       console.warn('[RatingService] fetchListeningStats error:', e);
@@ -516,25 +661,11 @@ class RatingAndStatsServiceImpl {
   }
 
   /**
-   * Computes offline-first listening statistics from telemetry logs and user ratings
+   * Computes offline-first listening statistics from deduplicated per-user events and ratings
    */
-  private computeListeningStats(window: '30d' | '90d' | 'all'): ListeningStats {
+  private computeListeningStats(window: StatsWindow, preloadedEvents?: RawListeningEvent[]): ListeningStats {
     const now = Date.now();
-    let cutoff = 0;
-    if (window === '30d') cutoff = now - 30 * 24 * 60 * 60 * 1000;
-    else if (window === '90d') cutoff = now - 90 * 24 * 60 * 60 * 1000;
-
-    let events: RawListeningEvent[] = [];
-    try {
-      const raw = localStorage.getItem('lumen_listening_events_log');
-      if (raw) events = JSON.parse(raw);
-    } catch (_) {}
-
-    let libTracks: any[] = [];
-    try {
-      const storedTracks = localStorage.getItem('lumen_library_tracks_v1');
-      if (storedTracks) libTracks = JSON.parse(storedTracks);
-    } catch (_) {}
+    const events: RawListeningEvent[] = preloadedEvents ?? this.loadLocalListeningEvents();
 
     const ratingsLookup: Record<string, string | null> = {};
     this.ratingsCache.forEach((val, key) => {
@@ -543,15 +674,12 @@ class RatingAndStatsServiceImpl {
 
     const aggregated = aggregateListeningEvents({
       events,
-      libraryTracks: libTracks,
       ratingsLookup,
       window,
       nowMs: now
     });
 
-    const windowEvents = (events || []).filter(e => (e?.timestamp || 0) >= cutoff);
     const songMap = new Map(aggregated.top_songs.map(s => [s.song_id, s]));
-    const { total_plays: totalPlays, qualified_plays: qualifiedPlays, total_listening_duration_seconds: totalDurationSec, total_listening_duration_formatted: totalDurationFormatted, completion_rate_percent: completionRate } = aggregated.summary;
     const topSongs = aggregated.top_songs;
     const topArtists = aggregated.top_artists;
     const topDurationSongs = aggregated.top_duration_songs;
@@ -622,32 +750,29 @@ class RatingAndStatsServiceImpl {
     });
     highestRated.sort((a, b) => b.rating_value - a.rating_value);
 
-    // Chronological Log
-    const chronologicalLog = windowEvents
+    // Chronological Log (deduplicated)
+    const chronologicalLog = aggregated.deduped_events
       .slice(-50)
       .reverse()
       .map((ev, idx) => ({
-        event_id: ev.id || `ev_${ev.timestamp || Date.now()}_${idx}`,
+        event_id: ev.sessionId || ev.id || `ev_${ev.timestamp || Date.now()}_${idx}`,
         song_id: ev.trackId,
         title: ev.title || 'Unknown Track',
         artist: ev.artist || 'Unknown Artist',
         started_at: ev.timestamp,
         listened_duration_seconds: ev.listenDurationSec,
         completion_status: ev.eventType,
-        qualified: (ev.listenDurationSec >= 30 || ev.eventType === 'complete') ? 1 : 0
+        qualified: (ev.listenDurationSec >= 30 || ev.eventType === 'complete' || ev.eventType === 'completed') ? 1 : 0
       }));
 
     return {
       window,
-      summary: {
-        total_plays: totalPlays,
-        qualified_plays: qualifiedPlays,
-        completion_rate_percent: completionRate,
-        total_listening_duration_seconds: totalDurationSec,
-        total_listening_duration_formatted: totalDurationFormatted
-      },
+      summary: aggregated.summary,
       top_songs: topSongs,
       top_artists: topArtists,
+      top_albums: aggregated.top_albums,
+      top_genres: aggregated.top_genres,
+      time_of_day: aggregated.time_of_day,
       top_duration_songs: topDurationSongs,
       chronological_log: chronologicalLog,
       rating_stats: {
@@ -660,18 +785,30 @@ class RatingAndStatsServiceImpl {
     };
   }
 
-  private getEmptyStats(window: '30d' | '90d' | 'all'): ListeningStats {
+  private getEmptyStats(window: StatsWindow): ListeningStats {
     return {
       window,
+      sync_status: this.currentUserId && !this.currentUserId.startsWith('gst_') ? 'synced' : 'local',
+      pending_events: 0,
       summary: {
         total_plays: 0,
         qualified_plays: 0,
         completion_rate_percent: 0,
         total_listening_duration_seconds: 0,
-        total_listening_duration_formatted: '0m'
+        total_listening_duration_minutes: 0,
+        total_listening_duration_formatted: '0 min',
+        unique_tracks: 0,
+        unique_artists: 0,
+        active_days: 0,
+        current_streak_days: 0,
+        longest_streak_days: 0,
+        repeat_score_percent: 0
       },
       top_songs: [],
       top_artists: [],
+      top_albums: [],
+      top_genres: [],
+      time_of_day: [],
       top_duration_songs: [],
       chronological_log: [],
       rating_stats: {

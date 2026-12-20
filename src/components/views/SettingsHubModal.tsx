@@ -133,7 +133,7 @@ const SettingsHubModalContent: React.FC<Props> = ({
   const activeRegionSubs = supportedRegions.find((c) => c.code === regionProfile.countryCode)?.subRegions || [];
 
   // Listening Stats State
-  const [statsWindow, setStatsWindow] = useState<'30d' | '90d' | 'all'>('30d');
+  const [statsWindow, setStatsWindow] = useState<'7d' | '30d' | '90d' | 'all'>('30d');
   const [statsData, setStatsData] = useState<ListeningStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
 
@@ -284,7 +284,7 @@ const SettingsHubModalContent: React.FC<Props> = ({
   const [isSearchingAlbums, setIsSearchingAlbums] = useState(false);
 
   // Artist sort mode for listening analytics (Most Plays vs Most Time)
-  const [artistSortMode, setArtistSortMode] = useState<'plays' | 'time'>('plays');
+  const [artistSortMode, setArtistSortMode] = useState<'plays' | 'time'>('time');
 
   // Development-Only AutoMix Diagnostics State
   const [showMixInspector, setShowMixInspector] = useState(false);
@@ -2538,21 +2538,38 @@ const SettingsHubModalContent: React.FC<Props> = ({
                 {/* Header & Window Filter */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
                   <div>
-                    <h4 className="text-base font-bold text-white tracking-tight">Listening Statistics</h4>
-                    <p className="text-xs text-white/50">Playback telemetry calculated with 80% qualified play threshold.</p>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-base font-bold text-white tracking-tight">Listening Statistics</h4>
+                      {statsData?.sync_status === 'synced' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                          Cloud synced
+                        </span>
+                      )}
+                      {statsData?.sync_status === 'pending' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                          {statsData.pending_events || 1} pending sync
+                        </span>
+                      )}
+                      {statsData?.sync_status === 'local' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 border border-white/15 text-white/60">
+                          Saved locally
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-white/50">Accurate playback analytics tracked in minutes across your account.</p>
                   </div>
-                  <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-xl">
-                    {(['30d', '90d', 'all'] as const).map(w => (
+                  <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/10 rounded-xl self-start sm:self-auto">
+                    {(['7d', '30d', '90d', 'all'] as const).map(w => (
                       <button
                         key={w}
                         onClick={() => setStatsWindow(w)}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
                           statsWindow === w
                             ? 'bg-white text-black shadow-md font-bold'
                             : 'text-white/60 hover:text-white'
                         }`}
                       >
-                        {w === '30d' ? '30 Days' : w === '90d' ? '90 Days' : 'All Time'}
+                        {w === '7d' ? '7 Days' : w === '30d' ? '30 Days' : w === '90d' ? '90 Days' : 'All Time'}
                       </button>
                     ))}
                   </div>
@@ -2562,24 +2579,24 @@ const SettingsHubModalContent: React.FC<Props> = ({
                   <div className="py-12 text-center text-xs text-white/50">Calculating listening statistics...</div>
                 ) : (
                   <>
-                    {/* Metric Cards Row */}
+                    {/* Primary Metric Cards Row (All time shown strictly in minutes) */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+                        <span className="text-[10px] uppercase font-mono text-white/40 tracking-wider">Minutes Listened</span>
+                        <div className="text-2xl font-bold font-mono text-lumen-cyan mt-1">
+                          {statsData?.summary?.total_listening_duration_formatted ?? '0 min'}
+                        </div>
+                        <span className="text-[10px] text-white/40">exact playback time</span>
+                      </div>
+
                       <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
                         <span className="text-[10px] uppercase font-mono text-white/40 tracking-wider">Total Plays</span>
                         <div className="text-2xl font-bold font-mono text-white mt-1">
-                          {statsData?.summary?.total_plays ?? statsData?.chronological_log?.length ?? 0}
+                          {statsData?.summary?.total_plays ?? 0}
                         </div>
                         <span className="text-[10px] text-white/40">
                           {statsData?.summary?.qualified_plays ?? 0} qualified
                         </span>
-                      </div>
-
-                      <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
-                        <span className="text-[10px] uppercase font-mono text-white/40 tracking-wider">Listening Time</span>
-                        <div className="text-2xl font-bold font-mono text-lumen-cyan mt-1">
-                          {statsData?.summary?.total_listening_duration_formatted ?? '0m'}
-                        </div>
-                        <span className="text-[10px] text-white/40">cumulative</span>
                       </div>
 
                       <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
@@ -2599,20 +2616,34 @@ const SettingsHubModalContent: React.FC<Props> = ({
                       </div>
                     </div>
 
+                    {/* Spotify-Style Insights Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
+                        <span className="text-[11px] text-white/50">Streak</span>
+                        <span className="text-xs font-mono font-bold text-white">
+                          {statsData?.summary?.current_streak_days ?? 0}d
+                          <span className="text-white/35 font-normal ml-1">(best {statsData?.summary?.longest_streak_days ?? 0}d)</span>
+                        </span>
+                      </div>
+                      <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
+                        <span className="text-[11px] text-white/50">Active Days</span>
+                        <span className="text-xs font-mono font-bold text-white">{statsData?.summary?.active_days ?? 0}</span>
+                      </div>
+                      <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
+                        <span className="text-[11px] text-white/50">Artists</span>
+                        <span className="text-xs font-mono font-bold text-white">{statsData?.summary?.unique_artists ?? 0}</span>
+                      </div>
+                      <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
+                        <span className="text-[11px] text-white/50">Repeat Rate</span>
+                        <span className="text-xs font-mono font-bold text-lumen-cyan">{statsData?.summary?.repeat_score_percent ?? 0}%</span>
+                      </div>
+                    </div>
+
                     {/* Top Played Artists */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h5 className="text-xs font-bold text-white uppercase tracking-wider text-white/70">Top Played Artists</h5>
+                        <h5 className="text-xs font-bold uppercase tracking-wider text-white/70">Top Artists</h5>
                         <div className="flex items-center gap-1 p-0.5 rounded-lg bg-white/5 border border-white/10 text-[10px]">
-                          <button
-                            type="button"
-                            onClick={() => setArtistSortMode('plays')}
-                            className={`px-2 py-0.5 rounded font-semibold transition-all ${
-                              artistSortMode === 'plays' ? 'bg-white text-black font-bold' : 'text-white/60 hover:text-white'
-                            }`}
-                          >
-                            Most Plays
-                          </button>
                           <button
                             type="button"
                             onClick={() => setArtistSortMode('time')}
@@ -2620,7 +2651,16 @@ const SettingsHubModalContent: React.FC<Props> = ({
                               artistSortMode === 'time' ? 'bg-white text-black font-bold' : 'text-white/60 hover:text-white'
                             }`}
                           >
-                            Most Time
+                            Minutes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setArtistSortMode('plays')}
+                            className={`px-2 py-0.5 rounded font-semibold transition-all ${
+                              artistSortMode === 'plays' ? 'bg-white text-black font-bold' : 'text-white/60 hover:text-white'
+                            }`}
+                          >
+                            Plays
                           </button>
                         </div>
                       </div>
@@ -2629,31 +2669,36 @@ const SettingsHubModalContent: React.FC<Props> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {[...statsData.top_artists]
                             .sort((a, b) => artistSortMode === 'plays' 
-                              ? b.play_count - a.play_count 
-                              : b.total_duration_seconds - a.total_duration_seconds)
-                            .slice(0, 6)
+                              ? b.play_count - a.play_count || b.total_duration_seconds - a.total_duration_seconds
+                              : b.total_duration_seconds - a.total_duration_seconds || b.play_count - a.play_count)
+                            .slice(0, 8)
                             .map((art, idx) => (
                               <div key={art.artist || idx} className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 transition-colors">
                                 <div className="flex items-center gap-3 min-w-0">
-                                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-white/20 to-white/5 border border-white/10 flex items-center justify-center font-bold text-xs text-white flex-shrink-0">
-                                    {idx + 1}
-                                  </div>
+                                  {art.artwork_url ? (
+                                    <img
+                                      src={art.artwork_url}
+                                      alt={art.artist}
+                                      className="w-9 h-9 rounded-full object-cover border border-white/15 flex-shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-9 h-9 rounded-full bg-gradient-to-br from-white/20 to-white/5 border border-white/10 flex items-center justify-center font-bold text-xs text-white flex-shrink-0">
+                                      {idx + 1}
+                                    </div>
+                                  )}
                                   <div className="min-w-0">
-                                    <div className="text-xs font-bold text-white truncate">{art.artist}</div>
+                                    <div className="text-xs font-bold text-white truncate">{idx + 1}. {art.artist}</div>
                                     <div className="text-[11px] text-white/45">
-                                      {artistSortMode === 'time' ? `${art.play_count} plays recorded` : `${art.total_duration_formatted} listened`}
+                                      {artistSortMode === 'time' ? `${art.play_count} plays` : `${art.total_duration_formatted} listened`}
                                     </div>
                                   </div>
                                 </div>
-                                <div className="text-right flex-shrink-0">
+                                <div className="text-right flex-shrink-0 pl-2">
                                   {artistSortMode === 'time' ? (
-                                    <>
-                                      <span className="text-xs font-mono font-bold text-amber-300">{art.total_duration_formatted}</span>
-                                      <span className="text-[10px] text-white/40 ml-1">total</span>
-                                    </>
+                                    <span className="text-xs font-mono font-bold text-lumen-cyan">{art.total_duration_formatted}</span>
                                   ) : (
                                     <>
-                                      <span className="text-xs font-mono font-bold text-lumen-cyan">{art.play_count}</span>
+                                      <span className="text-xs font-mono font-bold text-white">{art.play_count}</span>
                                       <span className="text-[10px] text-white/40 ml-1">plays</span>
                                     </>
                                   )}
@@ -2670,63 +2715,143 @@ const SettingsHubModalContent: React.FC<Props> = ({
 
                     {/* Top Played Tracks */}
                     <div className="space-y-3">
-                      <h5 className="text-xs font-bold text-white uppercase tracking-wider text-white/70">Top Played Tracks</h5>
+                      <h5 className="text-xs font-bold uppercase tracking-wider text-white/70">Top Songs</h5>
                       {statsData?.top_songs && statsData.top_songs.length > 0 ? (
                         <div className="divide-y divide-white/5 rounded-2xl bg-white/[0.02] border border-white/10 overflow-hidden">
-                          {statsData.top_songs.slice(0, 8).map((song, idx) => (
+                          {statsData.top_songs.slice(0, 10).map((song, idx) => (
                             <div key={song.song_id || idx} className="flex items-center justify-between px-4 py-3 hover:bg-white/[0.03] transition-colors">
                               <div className="flex items-center gap-3 min-w-0">
-                                <span className="w-5 text-center font-mono text-xs text-white/40 font-bold">{idx + 1}</span>
+                                <span className="w-5 text-center font-mono text-xs text-white/40 font-bold flex-shrink-0">{idx + 1}</span>
+                                {song.artwork_url ? (
+                                  <img
+                                    src={song.artwork_url}
+                                    alt={song.title}
+                                    className="w-9 h-9 rounded-lg object-cover border border-white/10 flex-shrink-0"
+                                  />
+                                ) : null}
                                 <div className="min-w-0">
                                   <div className="text-xs font-semibold text-white truncate">{song.title}</div>
                                   <div className="text-[11px] text-white/50 truncate">{song.artist}</div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-4 flex-shrink-0">
+                              <div className="flex items-center gap-3 flex-shrink-0 pl-2">
                                 <div className="text-right">
-                                  <span className="text-xs font-mono font-bold text-white">{song.play_count}</span>
-                                  <span className="text-[10px] text-white/40 ml-1">plays</span>
+                                  <div className="text-xs font-mono font-bold text-lumen-cyan">
+                                    {song.total_duration_formatted || `${Math.round((song.total_duration_seconds || 0) / 60)} min`}
+                                  </div>
+                                  <div className="text-[10px] text-white/40">{song.play_count} plays</div>
                                 </div>
                                 {song.rating_formatted ? (
                                   <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono text-[11px] font-bold">
                                     ★ {song.rating_formatted}
                                   </span>
-                                ) : (
-                                  <span className="text-[10px] font-mono text-white/30 px-2 py-0.5 rounded bg-white/5">Unrated</span>
-                                )}
+                                ) : null}
                               </div>
                             </div>
                           ))}
                         </div>
                       ) : (
                         <div className="p-8 text-center rounded-2xl bg-white/[0.02] border border-white/10 text-white/40 text-xs">
-                          No playback activity recorded in this period yet. Plays count when hearing at least 80% of a track.
+                          No playback activity recorded in this period yet. Play a song to start tracking minutes.
                         </div>
                       )}
                     </div>
 
-                    {/* Top Duration Tracks & Highest Rated Tracks */}
+                    {/* Time of Day & Top Albums/Genres */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <h5 className="text-xs font-bold text-white/70 uppercase tracking-wider">Most Listened By Duration</h5>
+                        <h5 className="text-xs font-bold text-white/70 uppercase tracking-wider">When You Listen</h5>
+                        <div className="rounded-2xl bg-white/[0.02] border border-white/10 p-3.5 space-y-2.5">
+                          {statsData?.time_of_day && statsData.time_of_day.some(b => b.total_duration_seconds > 0) ? (
+                            statsData.time_of_day.map(bucket => (
+                              <div key={bucket.bucket} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-semibold text-white">
+                                    {bucket.bucket} <span className="text-[10px] text-white/40 font-normal">{bucket.label}</span>
+                                  </span>
+                                  <span className="font-mono text-[11px] text-lumen-cyan">
+                                    {bucket.total_duration_formatted} <span className="text-white/35">({bucket.share_percent}%)</span>
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-lumen-cyan to-emerald-400 transition-all"
+                                    style={{ width: `${Math.max(bucket.share_percent > 0 ? 4 : 0, bucket.share_percent)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <div className="text-white/30 text-xs text-center py-4">Not enough data yet</div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <h5 className="text-xs font-bold text-white/70 uppercase tracking-wider">Top Albums</h5>
                         <div className="rounded-2xl bg-white/[0.02] border border-white/10 p-3 space-y-2">
-                          {statsData?.top_duration_songs && statsData.top_duration_songs.length > 0 ? (
-                            statsData.top_duration_songs.slice(0, 5).map((song, i) => (
-                              <div key={song.song_id || i} className="flex items-center justify-between text-xs py-1.5 border-b border-white/5 last:border-none">
-                                <div className="truncate min-w-0 pr-2">
-                                  <span className="font-semibold text-white">{song.title}</span>
-                                  <span className="text-white/40 text-[10px] ml-1.5">— {song.artist}{(song as any).play_count > 0 ? ` (${(song as any).play_count} plays)` : ''}</span>
+                          {statsData?.top_albums && statsData.top_albums.length > 0 ? (
+                            statsData.top_albums.slice(0, 5).map((alb, i) => (
+                              <div key={`${alb.album}_${alb.artist}_${i}`} className="flex items-center justify-between text-xs py-1 border-b border-white/5 last:border-none gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {alb.artwork_url ? (
+                                    <img src={alb.artwork_url} alt={alb.album} className="w-7 h-7 rounded object-cover border border-white/10 flex-shrink-0" />
+                                  ) : null}
+                                  <div className="truncate min-w-0">
+                                    <div className="font-semibold text-white truncate">{alb.album}</div>
+                                    <div className="text-white/40 text-[10px] truncate">{alb.artist} • {alb.play_count} plays</div>
+                                  </div>
                                 </div>
                                 <span className="font-mono text-xs text-lumen-cyan font-semibold flex-shrink-0">
-                                  {song.total_duration_formatted || `${Math.round(song.total_duration_seconds / 60)}m`}
+                                  {alb.total_duration_formatted}
                                 </span>
                               </div>
                             ))
                           ) : (
-                            <div className="text-white/30 text-xs text-center py-4">No data</div>
+                            <div className="text-white/30 text-xs text-center py-4">No album data yet</div>
                           )}
                         </div>
                       </div>
+                    </div>
+
+                    {/* Top Genres (when available) & Highest Rated Tracks */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {statsData?.top_genres && statsData.top_genres.length > 0 ? (
+                        <div className="space-y-2">
+                          <h5 className="text-xs font-bold text-white/70 uppercase tracking-wider">Top Genres</h5>
+                          <div className="rounded-2xl bg-white/[0.02] border border-white/10 p-3.5 space-y-2">
+                            {statsData.top_genres.slice(0, 6).map(g => (
+                              <div key={g.genre} className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-white truncate pr-2">{g.genre}</span>
+                                <span className="font-mono text-[11px] text-amber-300 flex-shrink-0">
+                                  {g.total_duration_formatted} <span className="text-white/40">({g.share_percent}%)</span>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <h5 className="text-xs font-bold text-white/70 uppercase tracking-wider">Most Listened By Minutes</h5>
+                          <div className="rounded-2xl bg-white/[0.02] border border-white/10 p-3 space-y-2">
+                            {statsData?.top_duration_songs && statsData.top_duration_songs.length > 0 ? (
+                              statsData.top_duration_songs.slice(0, 5).map((song, i) => (
+                                <div key={song.song_id || i} className="flex items-center justify-between text-xs py-1.5 border-b border-white/5 last:border-none">
+                                  <div className="truncate min-w-0 pr-2">
+                                    <span className="font-semibold text-white">{song.title}</span>
+                                    <span className="text-white/40 text-[10px] ml-1.5">— {song.artist}{(song as any).play_count > 0 ? ` (${(song as any).play_count} plays)` : ''}</span>
+                                  </div>
+                                  <span className="font-mono text-xs text-lumen-cyan font-semibold flex-shrink-0">
+                                    {song.total_duration_formatted || `${Math.round(song.total_duration_seconds / 60)} min`}
+                                  </span>
+                                </div>
+                              ))
+                            ) : (
+                              <div className="text-white/30 text-xs text-center py-4">No data</div>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="space-y-2">
                         <h5 className="text-xs font-bold text-white/70 uppercase tracking-wider">Highest Rated Songs</h5>
