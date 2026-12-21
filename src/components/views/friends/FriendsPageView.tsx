@@ -53,6 +53,10 @@ import { TierListComparisonStage } from './TierListComparisonStage';
 import { TierListStudioView } from './TierListStudioView';
 import { ShareSongModal } from './ShareSongModal';
 import { SharePlaylistModal } from './SharePlaylistModal';
+import { ShareMixModal } from './ShareMixModal';
+import { MixProjectStore } from '../../../services/mixstudio/mixProjectStore';
+import { MY_MIXES_PLAYLIST_ID } from '../../../services/mixstudio/mixStudioTypes';
+import { PlaylistService } from '../../../services/playlistService';
 import { CoverImage } from '../../common/CoverImage';
 import { InitialAvatar } from '../../common/InitialAvatar';
 import { PassTheAuxCreateModal } from './PassTheAuxCreateModal';
@@ -173,6 +177,8 @@ export const FriendsPageView: React.FC<Props> = ({
 
   // Unified Share Selector Modal State
   const [isShareSelectorOpen, setIsShareSelectorOpen] = useState(false);
+  const [isShareMixOpen, setIsShareMixOpen] = useState(false);
+  const [saveMixPickerItem, setSaveMixPickerItem] = useState<SharedMediaItem | null>(null);
 
   // Aux Studio & Modal State
   const [isPassTheAuxCreateOpen, setIsPassTheAuxCreateOpen] = useState(false);
@@ -2117,8 +2123,13 @@ export const FriendsPageView: React.FC<Props> = ({
                                 </>
                               ) : isSong ? (
                                 <>
-                                  <div className="text-xs font-bold text-white truncate">
-                                    {item.song!.title}
+                                  <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                                    <span className="truncate">{item.song!.title}</span>
+                                    {Boolean((item.song as any)?.mixShareCode) && (
+                                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 flex-shrink-0">
+                                        DJ Mix
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-[11px] text-white/50 truncate">
                                     {item.song!.artist} · Shared by @{item.senderUsername}
@@ -2217,6 +2228,21 @@ export const FriendsPageView: React.FC<Props> = ({
                               </>
                             ) : isSong ? (
                               <>
+                                {Boolean((item.song as any)?.mixShareCode) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      WatchSoundService.playTick(1.1);
+                                      setSaveMixPickerItem(item);
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 font-bold text-xs active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
+                                    title="Add intact mix to My Mixes or another playlist"
+                                  >
+                                    <FolderPlus className="w-3.5 h-3.5" />
+                                    <span>Add</span>
+                                  </button>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -3214,7 +3240,7 @@ export const FriendsPageView: React.FC<Props> = ({
             </div>
 
             {/* Selector Options */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => {
@@ -3255,6 +3281,122 @@ export const FriendsPageView: React.FC<Props> = ({
                   Send entire custom curated playlists with tracklists to a friend
                 </div>
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  WatchSoundService.playTick(1.2);
+                  setIsShareSelectorOpen(false);
+                  setIsShareMixOpen(true);
+                }}
+                className="p-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-cyan-400/45 text-left transition-all group cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex items-center justify-center text-cyan-300 group-hover:scale-110 transition-transform mb-3">
+                  <Sliders className="w-5 h-5" />
+                </div>
+                <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors">
+                  Share a Mix
+                </div>
+                <div className="text-xs text-white/40 mt-1 leading-snug">
+                  Send a saved 2-song DJ transition with your exact cues &amp; blend intact
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SHARE MIX MODAL */}
+      <ShareMixModal
+        isOpen={isShareMixOpen}
+        onClose={() => setIsShareMixOpen(false)}
+        friends={friendProfiles}
+        currentUser={currentUser}
+        dominantColor={dominantColor}
+        onShareSent={handleShowToast}
+      />
+
+      {/* ADD RECEIVED MIX TO PLAYLIST PICKER */}
+      {saveMixPickerItem && saveMixPickerItem.song && (
+        <div
+          className="fixed inset-0 z-[135] bg-black/80 backdrop-blur-2xl flex items-center justify-center p-4 animate-fadeIn"
+          onClick={() => setSaveMixPickerItem(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-gradient-to-br from-[#121622] via-[#0c0f18] to-black border border-white/15 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <h4 className="text-sm font-black text-white truncate">Save Mix to Playlist</h4>
+                <p className="text-[11px] text-white/55 truncate">{saveMixPickerItem.song.title}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveMixPickerItem(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const mixCode = (saveMixPickerItem.song as any)?.mixShareCode;
+                  const decoded = mixCode ? MixProjectStore.decodeSharePayload(mixCode) : null;
+                  if (decoded) {
+                    MixProjectStore.saveProject({
+                      ...decoded,
+                      id: undefined,
+                      sharedByUsername: saveMixPickerItem.senderUsername || decoded.sharedByUsername || null
+                    });
+                    PlaylistService.syncMixesToCloud();
+                    handleShowToast(`Added "${decoded.name}" to My Mixes!`);
+                  }
+                  setSaveMixPickerItem(null);
+                }}
+                className="w-full p-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-left flex items-center justify-between cursor-pointer transition-all"
+              >
+                <div>
+                  <div className="text-xs font-bold text-white">My Mixes</div>
+                  <div className="text-[10px] text-cyan-200/80">Recommended · Keeps full transition editable</div>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-cyan-400 text-black text-[10px] font-black">Default</span>
+              </button>
+
+              {playlists
+                .filter((p) => p.id !== MY_MIXES_PLAYLIST_ID)
+                .map((pl) => (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    onClick={() => {
+                      const mixCode = (saveMixPickerItem.song as any)?.mixShareCode;
+                      const decoded = mixCode ? MixProjectStore.decodeSharePayload(mixCode) : null;
+                      if (decoded) {
+                        const saved = MixProjectStore.saveProject({
+                          ...decoded,
+                          id: undefined,
+                          sharedByUsername: saveMixPickerItem.senderUsername || decoded.sharedByUsername || null
+                        });
+                        const mixTrack = MixProjectStore.buildTrackForProject(saved);
+                        PlaylistService.addTrackToPlaylist(pl.id, mixTrack);
+                        PlaylistService.syncMixesToCloud();
+                        handleShowToast(`Added "${decoded.name}" to "${pl.name}"!`);
+                      }
+                      setSaveMixPickerItem(null);
+                    }}
+                    className="w-full p-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-left flex items-center justify-between cursor-pointer transition-all"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{pl.name}</div>
+                      <div className="text-[10px] text-white/45">{pl.tracks?.length || 0} tracks</div>
+                    </div>
+                    <FolderPlus className="w-4 h-4 text-white/50 flex-shrink-0" />
+                  </button>
+                ))}
             </div>
           </div>
         </div>

@@ -1,5 +1,7 @@
 import { CustomPlaylist, Track } from '../types/music';
 import { FirestoreService } from './firestoreService';
+import { MixProjectStore } from './mixstudio/mixProjectStore';
+import { MY_MIXES_PLAYLIST_ID } from './mixstudio/mixStudioTypes';
 import { FirebaseAuthService } from './firebaseAuthService';
 import { fetchItunesCover } from '../utils/artwork';
 import { mergePlaylistTracksWithPending } from './libraryRankingLogic';
@@ -64,6 +66,20 @@ export class PlaylistService {
 
   private static cloudSaveTimer: any = null;
 
+  private static buildCloudPlaylistsSnapshot(base: CustomPlaylist[]): CustomPlaylist[] {
+    const clean = base.filter((p) => p.id !== MY_MIXES_PLAYLIST_ID);
+    const mixesPl = MixProjectStore.buildMyMixesLibraryPlaylist();
+    return mixesPl.tracks.length > 0 ? [...clean, mixesPl] : clean;
+  }
+
+  static syncMixesToCloud(): void {
+    const targetUid = this.currentUserId || localStorage.getItem('lumen_persistent_uid');
+    if (!targetUid) return;
+    if (!this.isLoaded) this.load();
+    const snapshot = this.buildCloudPlaylistsSnapshot(this.playlists);
+    FirestoreService.saveUserPlaylists(targetUid, snapshot).catch(() => {});
+  }
+
   private static saveLocal(): void {
     try {
       const key = this.getStorageKey();
@@ -75,7 +91,7 @@ export class PlaylistService {
     if (targetUid) {
       // Debounce full-library Firestore sync so rapid edits coalesce into a single lean write
       if (this.cloudSaveTimer) clearTimeout(this.cloudSaveTimer);
-      const snapshot = [...this.playlists];
+      const snapshot = this.buildCloudPlaylistsSnapshot(this.playlists);
       this.cloudSaveTimer = setTimeout(() => {
         this.cloudSaveTimer = null;
         FirestoreService.saveUserPlaylists(targetUid, snapshot).catch(() => {});
@@ -121,9 +137,10 @@ export class PlaylistService {
 
     if (!cleanUid) return;
 
-    // Immediately sync local playlists to public profile so connected friends see public playlists right away
-    if (this.playlists.length > 0) {
-      FirestoreService.saveUserPlaylists(cleanUid, this.playlists).catch(() => {});
+    // Immediately sync local playlists + public My Mixes so connected friends see them right away
+    const initSnapshot = this.buildCloudPlaylistsSnapshot(this.playlists);
+    if (initSnapshot.length > 0) {
+      FirestoreService.saveUserPlaylists(cleanUid, initSnapshot).catch(() => {});
     }
 
     // Attach item-level cloud listener

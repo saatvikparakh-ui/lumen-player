@@ -82,6 +82,34 @@ function buildVisualWaveformBars(trackId: string, analysis: TrackAnalysis | null
   return bars;
 }
 
+const MIX_DRAFT_STORAGE_KEY = 'lumen_mix_studio_draft_v1';
+
+interface MixStudioDraft {
+  mode: MixStudioMode;
+  activeProjectId: string | null;
+  projectName: string;
+  deckA: Track | null;
+  deckB: Track | null;
+  landingCueSec: number;
+  exitCueSec: number | null;
+  buildupPreset: BuildupLengthPreset;
+  customBuildupBars: number;
+  cueSnapMode: CueSnapMode;
+  style: MixStudioStyleChoice;
+  djControls: DjControlState;
+}
+
+function loadMixStudioDraft(): Partial<MixStudioDraft> | null {
+  try {
+    const raw = localStorage.getItem(MIX_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export const MixStudioView: React.FC<Props> = ({
   playlists,
   suggestedTracks,
@@ -91,14 +119,16 @@ export const MixStudioView: React.FC<Props> = ({
   onClearInitialProject,
   onShareMixProject
 }) => {
-  const [mode, setMode] = useState<MixStudioMode>('simple');
-  const [activeDjTool, setActiveDjTool] = useState<'mix' | 'eq' | 'loop' | 'fx' | 'cues'>('mix');
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [projectName, setProjectName] = useState<string>('');
+  const initialDraft = useMemo(() => (initialProjectId ? null : loadMixStudioDraft()), []);
 
-  // Decks (independent of main player queue!)
-  const [deckA, setDeckA] = useState<Track | null>(() => currentTrack || suggestedTracks[0] || null);
-  const [deckB, setDeckB] = useState<Track | null>(() => suggestedTracks.find((t) => t.id !== currentTrack?.id) || suggestedTracks[1] || null);
+  const [mode, setMode] = useState<MixStudioMode>(() => initialDraft?.mode || 'simple');
+  const [activeDjTool, setActiveDjTool] = useState<'mix' | 'eq' | 'loop' | 'fx' | 'cues'>('mix');
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(() => initialDraft?.activeProjectId ?? null);
+  const [projectName, setProjectName] = useState<string>(() => initialDraft?.projectName || '');
+
+  // Decks (independent of main player queue; Deck B starts EMPTY until user picks a song!)
+  const [deckA, setDeckA] = useState<Track | null>(() => initialDraft?.deckA ?? currentTrack ?? null);
+  const [deckB, setDeckB] = useState<Track | null>(() => initialDraft?.deckB ?? null);
   const [analysisA, setAnalysisA] = useState<TrackAnalysis | null>(null);
   const [analysisB, setAnalysisB] = useState<TrackAnalysis | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -106,14 +136,50 @@ export const MixStudioView: React.FC<Props> = ({
   const [analysisNotice, setAnalysisNotice] = useState<string | null>(null);
   const prevPlanSummaryRef = useRef<{ landing: number; exit: number; strategy: string } | null>(null);
 
-  // Build-to-Cue controls
-  const [landingCueSec, setLandingCueSec] = useState<number>(48);
-  const [exitCueSec, setExitCueSec] = useState<number | null>(null);
-  const [buildupPreset, setBuildupPreset] = useState<BuildupLengthPreset>('auto');
-  const [customBuildupBars, setCustomBuildupBars] = useState<number>(8);
-  const [cueSnapMode, setCueSnapMode] = useState<CueSnapMode>('downbeat');
-  const [style, setStyle] = useState<MixStudioStyleChoice>('intelligent');
-  const [djControls, setDjControls] = useState<DjControlState>({ ...DEFAULT_DJ_CONTROLS });
+  // Build-to-Cue controls (restored from draft across tab switches)
+  const [landingCueSec, setLandingCueSec] = useState<number>(() =>
+    typeof initialDraft?.landingCueSec === 'number' ? initialDraft.landingCueSec : 48
+  );
+  const [exitCueSec, setExitCueSec] = useState<number | null>(() =>
+    typeof initialDraft?.exitCueSec === 'number' ? initialDraft.exitCueSec : null
+  );
+  const [buildupPreset, setBuildupPreset] = useState<BuildupLengthPreset>(() => initialDraft?.buildupPreset || 'auto');
+  const [customBuildupBars, setCustomBuildupBars] = useState<number>(() =>
+    typeof initialDraft?.customBuildupBars === 'number' ? initialDraft.customBuildupBars : 8
+  );
+  const [cueSnapMode, setCueSnapMode] = useState<CueSnapMode>(() => initialDraft?.cueSnapMode || 'downbeat');
+  const [style, setStyle] = useState<MixStudioStyleChoice>(() => initialDraft?.style || 'intelligent');
+  const [djControls, setDjControls] = useState<DjControlState>(() =>
+    initialDraft?.djControls
+      ? {
+          ...DEFAULT_DJ_CONTROLS,
+          ...initialDraft.djControls,
+          eqA: { ...DEFAULT_DJ_CONTROLS.eqA, ...(initialDraft.djControls.eqA || {}) },
+          eqB: { ...DEFAULT_DJ_CONTROLS.eqB, ...(initialDraft.djControls.eqB || {}) }
+        }
+      : { ...DEFAULT_DJ_CONTROLS }
+  );
+
+  // Auto-persist active Mix Studio draft so switching tabs or listening to another song never loses work
+  useEffect(() => {
+    try {
+      const draft: MixStudioDraft = {
+        mode,
+        activeProjectId,
+        projectName,
+        deckA,
+        deckB,
+        landingCueSec,
+        exitCueSec,
+        buildupPreset,
+        customBuildupBars,
+        cueSnapMode,
+        style,
+        djControls
+      };
+      localStorage.setItem(MIX_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {}
+  }, [mode, activeProjectId, projectName, deckA, deckB, landingCueSec, exitCueSec, buildupPreset, customBuildupBars, cueSnapMode, style, djControls]);
 
   // Playback snapshot from isolated MixStudioAudioEngine
   const [engineSnap, setEngineSnap] = useState<MixStudioPlaybackSnapshot>(() => MixStudioAudioEngine.getSnapshot());

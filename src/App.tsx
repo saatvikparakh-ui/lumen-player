@@ -124,7 +124,10 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    return MixProjectStore.subscribe(() => setMyMixesTick((t) => t + 1));
+    return MixProjectStore.subscribe(() => {
+      setMyMixesTick((t) => t + 1);
+      PlaylistService.syncMixesToCloud();
+    });
   }, []);
 
   const handleOpenFriends = () => {
@@ -874,13 +877,15 @@ export const App: React.FC = () => {
   }, [currentUser?.uid, currentUser?.username, currentUser?.displayName, currentUser?.email, currentUser?.isGuest]);
 
   const handlePlayTrack = (track: Track, queue?: Track[]) => {
-    // If user tapped a saved mix inside Library -> "My Mixes", play it as a full combined song
-    // right inside the normal Lumen player (Song A from 0:00 -> saved transition -> Song B to end)!
+    // If user tapped a saved mix (from My Mixes, a custom playlist, or a friend's public profile),
+    // play it as a full combined song right inside the normal Lumen player!
     const mixProjectId = (track as any)?.mixProjectId;
-    if (mixProjectId) {
-      const proj = MixProjectStore.getProject(mixProjectId);
-      if (proj) {
-        void LumenAutoMixService.playSavedMixProject(proj);
+    const mixShareCode = (track as any)?.mixShareCode;
+    if (mixProjectId || mixShareCode) {
+      const localProj = mixProjectId ? MixProjectStore.getProject(mixProjectId) : null;
+      const resolvedProj = localProj || (mixShareCode ? MixProjectStore.decodeSharePayload(mixShareCode) : null);
+      if (resolvedProj) {
+        void LumenAutoMixService.playSavedMixProject(resolvedProj);
         setCurrentView('player');
         return;
       }
@@ -906,7 +911,7 @@ export const App: React.FC = () => {
 
   const handlePlayAll = (tracks: Track[]) => {
     if (tracks.length > 0) {
-      if ((tracks[0] as any)?.mixProjectId) {
+      if ((tracks[0] as any)?.mixProjectId || (tracks[0] as any)?.mixShareCode) {
         handlePlayTrack(tracks[0], tracks);
         return;
       }
@@ -1492,6 +1497,7 @@ export const App: React.FC = () => {
             onShareTrack={(t) => openShareTrackModal(t)}
             tasteTracks={[...shelves.madeForYou, ...shelves.genreMixes]}
             onOpenTvBeam={() => setIsTvBeamModalOpen(true)}
+            onOpenMixStudio={() => setCurrentView('mixstudio')}
             onModalChange={setIsPlaylistSubModalOpen}
             initialMobileView={playlistOpenMode}
           />

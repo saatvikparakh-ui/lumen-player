@@ -31,6 +31,7 @@ import { SocialService } from '../../../services/socialService';
 import { PlaylistService } from '../../../services/playlistService';
 import { WatchSoundService } from '../../../services/watchSoundService';
 import { LikedService } from '../../../services/likedService';
+import { MixProjectStore } from '../../../services/mixstudio/mixProjectStore';
 import { computeTasteCompatibility } from '../../../services/tasteCompatibility';
 import { CoverImage } from '../../common/CoverImage';
 import { InitialAvatar } from '../../common/InitialAvatar';
@@ -656,13 +657,29 @@ export const FriendProfileSection: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        const mixCode = (song as any)?.mixShareCode;
+                        if (mixCode) {
+                          const decoded = MixProjectStore.decodeSharePayload(mixCode);
+                          if (decoded) {
+                            MixProjectStore.saveProject({
+                              ...decoded,
+                              id: undefined,
+                              sharedByUsername: friend.username
+                            });
+                            PlaylistService.syncMixesToCloud();
+                            WatchSoundService.playTick(1.2);
+                            setToastMsg(`Saved mix "${decoded.name}" to My Mixes!`);
+                            setTimeout(() => setToastMsg(null), 2500);
+                            return;
+                          }
+                        }
                         LikedService.addTrack(song);
                         WatchSoundService.playTick(1.2);
                         setToastMsg(`Saved "${song.title}" to Liked Songs!`);
                         setTimeout(() => setToastMsg(null), 2500);
                       }}
                       className="p-2 rounded-full bg-white/5 hover:bg-white/15 text-white/60 hover:text-pink-400 transition-all cursor-pointer"
-                      title="Save to Library"
+                      title={(song as any)?.mixShareCode ? 'Save Mix to My Mixes' : 'Save to Library'}
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
                     </button>

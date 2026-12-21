@@ -6,8 +6,8 @@ import {
   type OtaManifest
 } from './otaUpdateLogic';
 
-export const BUILTIN_APP_VERSION = '2.6.4';
-export const BUILTIN_WEB_BUNDLE_VERSION = '2.6.4';
+export const BUILTIN_APP_VERSION = '2.6.7';
+export const BUILTIN_WEB_BUNDLE_VERSION = '2.6.7';
 
 const MANIFEST_URLS = [
   'https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-manifest.json',
@@ -465,6 +465,22 @@ class OtaUpdateManager {
         });
 
         if (decision.kind === 'native_apk_update') {
+          // Loop guard: never keep re-prompting/re-downloading the exact same APK sha256
+          // if the user already installed it (prevents infinite update loops on stale manifests).
+          try {
+            const lastSha = localStorage.getItem('lumen_last_applied_apk_sha256');
+            if (decision.apkSha256 && lastSha && lastSha === decision.apkSha256) {
+              this.emit({
+                state: 'up_to_date',
+                availableVersion: null,
+                percent: 0,
+                message: `Lumen v${info.nativeVersionName} is up to date.`,
+                lastCheckedAt: Date.now()
+              });
+              return;
+            }
+          } catch {}
+
           const msg = `Updating Lumen to v${decision.versionName}...`;
           this.notifyNewVersion(decision.versionName, `Lumen v${decision.versionName} is downloading automatically.`);
           this.emit({
@@ -624,6 +640,11 @@ class OtaUpdateManager {
         });
         await LumenOtaNative.openInstallPermissionSettings();
       } else if (res.launchedInstaller) {
+        try {
+          if (apkMeta.sha256) {
+            localStorage.setItem('lumen_last_applied_apk_sha256', apkMeta.sha256);
+          }
+        } catch {}
         this.emit({
           state: 'apk_available',
           percent: 100,

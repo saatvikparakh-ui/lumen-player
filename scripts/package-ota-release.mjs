@@ -113,9 +113,12 @@ function main() {
     process.env.LUMEN_RELEASE_NOTES ||
     `Lumen v${pkg.version} — Lumen AutoMix Intelligent Music Transition System (DSP beat/key/phrase/loudness engine, Desktop Web Audio + Android dual-ExoPlayer mixing, and Mix Next button beside Rate).`;
 
-  // Native Java updated in v1.2.0 (LumenAutoMixCoordinator + dual ExoPlayer decks + MediaCodec PCM analysis).
-  const minNativeVersionCode = Number(process.env.LUMEN_MIN_NATIVE_VERSION_CODE || androidVer.versionCode);
-  const manifestNativeVersionCode = Number(process.env.LUMEN_MANIFEST_NATIVE_VERSION_CODE || androidVer.versionCode);
+  // Native Android APK baseline: ONLY bump these via env vars when a new APK is actually compiled & uploaded!
+  // Otherwise web-only OTA releases falsely trigger an infinite "New APK update" loop on Android.
+  const minNativeVersionCode = Number(process.env.LUMEN_MIN_NATIVE_VERSION_CODE || 30);
+  const manifestNativeVersionCode = Number(process.env.LUMEN_MANIFEST_NATIVE_VERSION_CODE || 30);
+  const manifestNativeVersionName = (process.env.LUMEN_MANIFEST_NATIVE_VERSION_NAME || '2.6.4').trim();
+  const manifestWindowsVersion = (process.env.LUMEN_WINDOWS_VERSION || '2.6.4').trim();
 
   const manifest = {
     appVersion: pkg.version,
@@ -126,14 +129,14 @@ function main() {
     webBundleSha256,
     androidNative: {
       versionCode: manifestNativeVersionCode,
-      versionName: androidVer.versionName,
+      versionName: manifestNativeVersionName,
       apkUrl: `${GH_RAW_OTA_LIVE}/Lumen.apk`,
       apkFallbackUrl: 'https://lumen-player.onrender.com/download/apk',
       apkSha256,
       releaseNotes
     },
     windows: {
-      version: pkg.version,
+      version: manifestWindowsVersion,
       installerUrl: `${GH_LATEST_DOWNLOAD}/Lumen-Setup.exe`,
       installerFallbackUrl: 'https://lumen-player.onrender.com/download/windows',
       installerSha256: exeSha256,

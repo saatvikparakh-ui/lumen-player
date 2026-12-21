@@ -376,3 +376,8 @@ body.tv-mode {
 }
 
 
+
+@keyframes lumenCoverFade {
+  0% { opacity: 0.25; transform: scale(0.95); filter: blur(4px); }
+  100% { opacity: 1; transform: scale(1); filter: blur(0px); }
+}

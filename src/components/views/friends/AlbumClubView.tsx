@@ -521,7 +521,7 @@ export const AlbumClubView: React.FC<AlbumClubViewProps> = ({
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto px-4 sm:px-8 pt-16 sm:pt-20 select-none relative pb-32 animate-fadeIn">
+    <div className="w-full px-1 sm:px-4 pt-1 sm:pt-4 pb-6 select-none relative animate-fadeIn">
       {/* Toast */}
       {toastMessage && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-black/90 border border-white/20 backdrop-blur-2xl text-xs font-semibold text-white shadow-2xl flex items-center gap-2 animate-fadeIn pointer-events-auto">

@@ -168,8 +168,9 @@ class MixProjectStoreClass {
   }
 
   /**
-   * Builds a compact shareable code (JSON -> URL-safe Base64) containing the full
-   * Mix Recipe (~1-2 KB) so friends can open & play the exact transition in Lumen.
+   * Builds a compact shareable code (JSON -> URL-safe Base64) containing the FULL
+   * Mix Recipe (tracks, cues, buildup, style, DJ controls, and resolved plan)
+   * so friends can open, play, and save the exact intact transition in Lumen.
    */
   encodeSharePayload(project: SavedMixProject): string {
     const compact = {
@@ -183,6 +184,8 @@ class MixProjectStoreClass {
       cb: project.customBuildupBars,
       sm: project.cueSnapMode,
       st: project.style,
+      dj: project.djControls || DEFAULT_DJ_CONTROLS,
+      pl: project.lastPlan || undefined,
       by: project.sharedByUsername || null
     };
     const json = JSON.stringify(compact);
@@ -217,6 +220,8 @@ class MixProjectStoreClass {
         customBuildupBars: data.cb,
         cueSnapMode: data.sm,
         style: data.st,
+        djControls: data.dj || DEFAULT_DJ_CONTROLS,
+        lastPlan: data.pl || undefined,
         sharedByUsername: data.by
       });
     } catch {
@@ -225,32 +230,39 @@ class MixProjectStoreClass {
   }
 
   /**
+   * Builds a playable Track representation for any SavedMixProject with its full
+   * mixShareCode embedded, so it stays intact inside My Mixes, any custom playlist,
+   * or a friend's public profile playlists.
+   */
+  buildTrackForProject(p: SavedMixProject): Track & { mixProjectId: string; mixShareCode: string } {
+    const fmtCue = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    const exitSec = p.lastPlan?.exitCueSec ?? p.exitCueSec ?? Math.max(10, (p.deckA.duration || 180) - 20);
+    const buildupSec = p.lastPlan?.buildupDurationSec ?? 12;
+    const landingSec = p.lastPlan?.resolvedLandingCueSec ?? p.landingCueSec;
+    const remainingB = Math.max(15, (p.deckB.duration || 180) - landingSec);
+    const combinedDuration = Math.round(exitSec + buildupSec + remainingB);
+    return {
+      ...compactTrackRef(p.deckB),
+      id: `mixtrack_${p.id}`,
+      title: p.name,
+      artist: `${p.deckA.title} → ${p.deckB.title}`,
+      album: `Combined Mix · ${fmtCue(exitSec)} → ${fmtCue(landingSec)}`,
+      duration: combinedDuration,
+      artworkUrl: p.deckB.artworkUrl || p.deckA.artworkUrl || null,
+      hasArtwork: Boolean(p.deckB.artworkUrl || p.deckA.artworkUrl),
+      addedAt: p.updatedAt,
+      mixProjectId: p.id,
+      mixShareCode: this.encodeSharePayload(p)
+    } as Track & { mixProjectId: string; mixShareCode: string };
+  }
+
+  /**
    * Exposes all saved Mix Studio creations as a dedicated "My Mixes" playlist
-   * for the Library tab (without mutating the user's normal playlists).
+   * for the Library tab and public Friend Profile sharing.
    */
   buildMyMixesLibraryPlaylist(): CustomPlaylist {
     const projects = this.listProjects();
-    const fmtCue = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-    const tracks: Track[] = projects.map((p) => {
-      const exitSec = p.lastPlan?.exitCueSec ?? p.exitCueSec ?? Math.max(10, (p.deckA.duration || 180) - 20);
-      const buildupSec = p.lastPlan?.buildupDurationSec ?? 12;
-      const landingSec = p.lastPlan?.resolvedLandingCueSec ?? p.landingCueSec;
-      const remainingB = Math.max(15, (p.deckB.duration || 180) - landingSec);
-      const combinedDuration = Math.round(exitSec + buildupSec + remainingB);
-      return {
-        ...compactTrackRef(p.deckB),
-        id: `mixtrack_${p.id}`,
-        title: p.name,
-        artist: `${p.deckA.title} → ${p.deckB.title}`,
-        album: `Combined Mix · ${fmtCue(exitSec)} → ${fmtCue(landingSec)}`,
-        duration: combinedDuration,
-        artworkUrl: p.deckB.artworkUrl || p.deckA.artworkUrl || null,
-        hasArtwork: Boolean(p.deckB.artworkUrl || p.deckA.artworkUrl),
-        addedAt: p.updatedAt,
-        // Tag so tapping plays the full combined mix right inside the normal Lumen player!
-        mixProjectId: p.id
-      } as Track & { mixProjectId: string };
-    });
+    const tracks: Track[] = projects.map((p) => this.buildTrackForProject(p));
 
     return {
       id: MY_MIXES_PLAYLIST_ID,
@@ -259,6 +271,7 @@ class MixProjectStoreClass {
       coverUrl: projects[0]?.deckB.artworkUrl || projects[0]?.deckA.artworkUrl || null,
       coverColor: '#06b6d4',
       tracks,
+      isPublic: true,
       createdAt: projects[projects.length - 1]?.createdAt || Date.now(),
       updatedAt: projects[0]?.updatedAt || Date.now()
     };

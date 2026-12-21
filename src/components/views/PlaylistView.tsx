@@ -89,6 +89,7 @@ import { FirebaseAuthService } from '../../services/firebaseAuthService';
 import { SocialService } from '../../services/socialService';
 import { FirestoreService } from '../../services/firestoreService';
 import { usePureDarkMode } from '../../services/themeModeService';
+import { MY_MIXES_PLAYLIST_ID } from '../../services/mixstudio/mixStudioTypes';
 
 interface Props {
   playlists: CustomPlaylist[];
@@ -115,6 +116,7 @@ interface Props {
   onOpenTvBeam?: () => void;
   onModalChange?: (isOpen: boolean) => void;
   initialMobileView?: 'hub' | 'detail';
+  onOpenMixStudio?: () => void;
 }
 
 const PRESET_GRADIENTS = [
@@ -179,7 +181,8 @@ export const PlaylistView: React.FC<Props> = ({
   tasteTracks = [],
   onOpenTvBeam,
   onModalChange,
-  initialMobileView = 'hub'
+  initialMobileView = 'hub',
+  onOpenMixStudio
 }) => {
   const [likedTracksList, setLikedTracksList] = useState<Track[]>(() => LikedService.getLikedTracks());
   const [isPureDark] = usePureDarkMode();
@@ -1225,14 +1228,10 @@ export const PlaylistView: React.FC<Props> = ({
                SCREEN 1: MOBILE LIBRARY HUB (Image 1 Layout + Swipeable Easter Egg)
                ----------------------------------------------------------------- */
             <div className="flex-1 min-h-0 flex flex-col px-4 pt-[max(env(safe-area-inset-top,14px),14px)] overflow-hidden">
-              {/* Top Header: Lumen + Library + Queue + + Add */}
-              <div className="flex items-start justify-between gap-2 pb-3 shrink-0">
+              {/* Top Header: Library + Queue + + Add */}
+              <div className="flex items-center justify-between gap-2 pb-3 shrink-0">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-white/75 mb-0.5">
-                    <Sparkles className="w-3.5 h-3.5" style={{ color: playAllColor }} />
-                    <span>Lumen</span>
-                  </div>
-                  <h1 className="text-[27px] leading-[1.05] font-black tracking-tight text-white">
+                  <h1 className="text-[28px] leading-[1.05] font-black tracking-tight text-white">
                     Library
                   </h1>
                 </div>
@@ -1831,7 +1830,11 @@ export const PlaylistView: React.FC<Props> = ({
                         }}
                       >
                         {activeSlideTrack ? (
-                          <>
+                          <div
+                            key={`slide_${activeSlideTrack.id || activeSlideTrack.title}`}
+                            className="w-full h-full relative"
+                            style={{ animation: 'lumenCoverFade 0.42s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                          >
                             <CoverImage
                               src={activeSlideTrack.artworkUrl || null}
                               alt={activeSlideTrack.title}
@@ -1843,16 +1846,22 @@ export const PlaylistView: React.FC<Props> = ({
                             <div className="absolute bottom-2 right-2 w-8 h-8 rounded-full flex items-center justify-center shadow-lg" style={{ backgroundColor: playAllColor, color: '#07090F' }}>
                               <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                             </div>
-                          </>
+                          </div>
                         ) : (
-                          <PlaylistArtwork
-                            coverUrl={activePlaylist.coverUrl}
-                            name={activePlaylist.name}
-                            tracks={activePlaylist.tracks}
-                            size={280}
-                            dominantColor={activePlaylist.coverColor || playAllColor}
-                            className="w-full h-full object-cover"
-                          />
+                          <div
+                            key={`plcover_${activePlaylist.id}_${currentTrack?.id || 'idle'}`}
+                            className="w-full h-full"
+                            style={{ animation: 'lumenCoverFade 0.42s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                          >
+                            <PlaylistArtwork
+                              coverUrl={activePlaylist.coverUrl}
+                              name={activePlaylist.name}
+                              tracks={activePlaylist.tracks}
+                              size={280}
+                              dominantColor={activePlaylist.coverColor || playAllColor}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
                         )}
                         <div
                           className="pointer-events-none absolute inset-0 rounded-[28px]"
@@ -1983,17 +1992,32 @@ export const PlaylistView: React.FC<Props> = ({
                 {/* Action Row: + Add + Shuffle on left, Dynamic Album-Color Circular Play Button on right */}
                 <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        WatchSoundService.playTick(1.05);
-                        setIsCarouselModalOpen(true);
-                      }}
-                      className="h-9 px-3.5 rounded-full bg-white/[0.11] active:scale-95 border border-white/18 text-[12px] font-bold text-white flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-transform"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-white/90 stroke-[2.5]" />
-                      <span>Add</span>
-                    </button>
+                    {activePlaylist.id === MY_MIXES_PLAYLIST_ID ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          WatchSoundService.playTick(1.05);
+                          onOpenMixStudio?.();
+                        }}
+                        className="h-9 px-3.5 rounded-full active:scale-95 text-[12px] font-bold text-[#07090F] flex items-center gap-1.5 shadow-lg transition-transform"
+                        style={{ backgroundColor: playAllColor }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Make a Mix</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          WatchSoundService.playTick(1.05);
+                          setIsCarouselModalOpen(true);
+                        }}
+                        className="h-9 px-3.5 rounded-full bg-white/[0.11] active:scale-95 border border-white/18 text-[12px] font-bold text-white flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-transform"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-white/90 stroke-[2.5]" />
+                        <span>Add</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -2105,29 +2129,51 @@ export const PlaylistView: React.FC<Props> = ({
                         <Music className="w-5 h-5 text-white/60" />
                       </div>
                       <p className="text-sm font-bold text-white/85">
-                        {playlistSearch ? 'No matching tracks' : 'This playlist is empty'}
+                        {playlistSearch
+                          ? 'No matching tracks'
+                          : activePlaylist.id === MY_MIXES_PLAYLIST_ID
+                          ? 'No mixes yet'
+                          : 'This playlist is empty'}
                       </p>
                       <p className="text-xs text-white/50 mt-1 mb-4">
-                        {playlistSearch ? 'Try another title or artist name' : 'Tap + Add to add songs or import a playlist'}
+                        {playlistSearch
+                          ? 'Try another title or artist name'
+                          : activePlaylist.id === MY_MIXES_PLAYLIST_ID
+                          ? 'Blend two songs with Build-to-Cue transitions in Mix Studio'
+                          : 'Tap + Add to add songs or import a playlist'}
                       </p>
                       {!playlistSearch && (
-                        <div className="flex items-center gap-2">
+                        activePlaylist.id === MY_MIXES_PLAYLIST_ID ? (
                           <button
                             type="button"
-                            onClick={() => setIsCarouselModalOpen(true)}
-                            className="px-4 py-2 rounded-full text-black font-bold text-xs"
+                            onClick={() => {
+                              WatchSoundService.playTick(1.05);
+                              onOpenMixStudio?.();
+                            }}
+                            className="px-5 py-2.5 rounded-full text-[#07090F] font-bold text-xs shadow-lg active:scale-95 transition-transform"
                             style={{ backgroundColor: playAllColor }}
                           >
-                            Add Songs
+                            Make a Mix
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setIsImportModalOpen(true)}
-                            className="px-4 py-2 rounded-full bg-white/10 border border-white/15 text-white font-semibold text-xs"
-                          >
-                            Import
-                          </button>
-                        </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setIsCarouselModalOpen(true)}
+                              className="px-4 py-2 rounded-full text-black font-bold text-xs"
+                              style={{ backgroundColor: playAllColor }}
+                            >
+                              Add Songs
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsImportModalOpen(true)}
+                              className="px-4 py-2 rounded-full bg-white/10 border border-white/15 text-white font-semibold text-xs"
+                            >
+                              Import
+                            </button>
+                          </div>
+                        )
                       )}
                     </div>
                   ) : (
@@ -3478,14 +3524,20 @@ export const PlaylistView: React.FC<Props> = ({
                       if (!isActiveLikedSongs) fileInputRef.current?.click();
                     }}
                   >
-                    <PlaylistArtwork
-                      coverUrl={activePlaylist.coverUrl}
-                      name={activePlaylist.name}
-                      tracks={activePlaylist.tracks}
-                      size={400}
-                      dominantColor={effectiveCoverGlowColor}
-                      className="w-full h-full object-cover"
-                    />
+                    <div
+                      key={`desk_cover_${activePlaylist.id}_${currentTrack?.id || 'idle'}`}
+                      className="w-full h-full"
+                      style={{ animation: 'lumenCoverFade 0.42s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                    >
+                      <PlaylistArtwork
+                        coverUrl={activePlaylist.coverUrl}
+                        name={activePlaylist.name}
+                        tracks={activePlaylist.tracks}
+                        size={400}
+                        dominantColor={effectiveCoverGlowColor}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
                     {!isActiveLikedSongs && (
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-1 transition-opacity text-white text-xs">
                         <Upload className="w-4 h-4" />
@@ -3795,29 +3847,51 @@ export const PlaylistView: React.FC<Props> = ({
                       <div className="h-48 flex flex-col items-center justify-center text-white/45 text-xs">
                         <Music className="w-8 h-8 mb-2 opacity-35 text-lumen-cyan" />
                         <span className="font-semibold text-white/75">
-                          {playlistSearch ? 'No matching tracks found.' : 'This playlist is empty.'}
+                          {playlistSearch
+                            ? 'No matching tracks found.'
+                            : activePlaylist.id === MY_MIXES_PLAYLIST_ID
+                            ? 'No mixes yet.'
+                            : 'This playlist is empty.'}
                         </span>
                         <span className="text-[11px] mt-1 text-white/45">
-                          {playlistSearch ? 'Try a different search term.' : 'Add songs or import from Spotify / Apple Music.'}
+                          {playlistSearch
+                            ? 'Try a different search term.'
+                            : activePlaylist.id === MY_MIXES_PLAYLIST_ID
+                            ? 'Create a custom two-song transition in Lumen Mix Studio.'
+                            : 'Add songs or import from Spotify / Apple Music.'}
                         </span>
                         {!playlistSearch && (
-                          <div className="flex items-center gap-2 mt-3">
+                          activePlaylist.id === MY_MIXES_PLAYLIST_ID ? (
                             <button
                               type="button"
-                              onClick={() => setIsCarouselModalOpen(true)}
-                              className="px-4 py-1.5 rounded-full text-[#07090F] font-bold text-xs cursor-pointer"
+                              onClick={() => {
+                                WatchSoundService.playTick(1.05);
+                                onOpenMixStudio?.();
+                              }}
+                              className="mt-3 px-5 py-2 rounded-full text-[#07090F] font-bold text-xs cursor-pointer shadow-lg hover:scale-105 transition-transform"
                               style={{ backgroundColor: playAllColor }}
                             >
-                              Add Songs
+                              Make a Mix
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setIsImportModalOpen(true)}
-                              className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs text-white font-semibold cursor-pointer"
-                            >
-                              Import
-                            </button>
-                          </div>
+                          ) : (
+                            <div className="flex items-center gap-2 mt-3">
+                              <button
+                                type="button"
+                                onClick={() => setIsCarouselModalOpen(true)}
+                                className="px-4 py-1.5 rounded-full text-[#07090F] font-bold text-xs cursor-pointer"
+                                style={{ backgroundColor: playAllColor }}
+                              >
+                                Add Songs
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIsImportModalOpen(true)}
+                                className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs text-white font-semibold cursor-pointer"
+                              >
+                                Import
+                              </button>
+                            </div>
+                          )
                         )}
                       </div>
                     ) : (

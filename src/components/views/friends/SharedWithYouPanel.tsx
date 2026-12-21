@@ -129,8 +129,8 @@ export const SharedWithYouPanel: React.FC<Props> = ({
             if (mixCode) {
               const decoded = MixProjectStore.decodeSharePayload(mixCode);
               if (decoded) {
-                const saved = MixProjectStore.saveProject({ ...decoded, id: undefined });
-                void LumenAutoMixService.playSavedMixProject(saved);
+                // Play intact without creating duplicate My Mixes entries on every tap
+                void LumenAutoMixService.playSavedMixProject(decoded);
                 return;
               }
             }
