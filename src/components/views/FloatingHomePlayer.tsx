@@ -41,12 +41,16 @@ export const FloatingHomePlayer: React.FC<Props> = ({
   onOpenPlayerView,
   onToggleLyrics
 }) => {
-  // Saved size preference
+  // Saved size preference — default to 'compact' on smaller desktop windows (<1280x720)
+  // so Home cards and carousel arrows remain unobstructed.
   const [size, setSize] = useState<WidgetSize>(() => {
     try {
       const saved = localStorage.getItem('lumen_home_player_size');
       if (saved === 'compact' || saved === 'standard' || saved === 'expanded') return saved;
     } catch (_) {}
+    if (typeof window !== 'undefined' && (window.innerWidth < 1280 || window.innerHeight < 720)) {
+      return 'compact';
+    }
     return 'standard';
   });
 
@@ -58,10 +62,11 @@ export const FloatingHomePlayer: React.FC<Props> = ({
       const saved = localStorage.getItem('lumen_home_player_pos');
       if (saved) return JSON.parse(saved);
     } catch (_) {}
-    // Default position: bottom-right
+    const isSmall = typeof window !== 'undefined' && (window.innerWidth < 1280 || window.innerHeight < 720);
+    // Default position: bottom-right, keeping room above bottom transport dock on small viewports
     return {
-      x: typeof window !== 'undefined' ? Math.max(20, window.innerWidth - 380) : 40,
-      y: typeof window !== 'undefined' ? Math.max(80, window.innerHeight - 440) : 100
+      x: typeof window !== 'undefined' ? Math.max(20, window.innerWidth - (isSmall ? 336 : 380)) : 40,
+      y: typeof window !== 'undefined' ? Math.max(80, window.innerHeight - (isSmall ? 185 : 440)) : 100
     };
   });
 
@@ -130,12 +135,15 @@ export const FloatingHomePlayer: React.FC<Props> = ({
     return (
       <button
         onClick={() => setIsMinimized(false)}
-        className="fixed bottom-24 right-8 z-40 px-3.5 py-2 rounded-full bg-black/80 hover:bg-black border border-white/20 backdrop-blur-2xl text-xs font-mono text-white flex items-center gap-2 shadow-2xl hover:scale-105 active:scale-95 transition-all"
+        aria-label={`Show floating player for ${currentTrack.title}`}
+        title="Show floating player"
+        className="fixed bottom-24 right-6 z-40 px-4 py-2.5 min-h-[40px] rounded-full bg-black/85 hover:bg-black border border-white/25 backdrop-blur-2xl text-xs font-mono text-white flex items-center gap-2 shadow-2xl hover:scale-105 active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan"
         style={{ boxShadow: `0 10px 30px -5px ${dominantColor}50` }}
       >
         <Disc3 className={`w-4 h-4 text-lumen-cyan ${isPlaying ? 'animate-spin' : ''}`} />
         <span className="max-w-[140px] truncate">{currentTrack.title}</span>
-        <Maximize2 className="w-3 h-3 text-white/50" />
+        <span className="text-[11px] font-semibold text-white/75">Show</span>
+        <Maximize2 className="w-3.5 h-3.5 text-white/70" />
       </button>
     );
   }
@@ -184,12 +192,14 @@ export const FloatingHomePlayer: React.FC<Props> = ({
           <span>LUMEN PLAYER</span>
         </div>
 
-        {/* Size Selector & Minimize */}
+        {/* Size Selector & Labelled Collapse */}
         <div className="flex items-center gap-1">
           <button
             onClick={() => handleSizeChange('compact')}
-            className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-all ${
-              size === 'compact' ? 'bg-white text-black font-bold' : 'text-white/40 hover:text-white'
+            aria-label="Compact floating player size"
+            aria-pressed={size === 'compact'}
+            className={`min-w-[26px] min-h-[26px] px-2 py-0.5 rounded-md text-[10px] font-mono transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan ${
+              size === 'compact' ? 'bg-white text-black font-bold' : 'text-white/65 hover:text-white hover:bg-white/10'
             }`}
             title="Compact Pill"
           >
@@ -197,8 +207,10 @@ export const FloatingHomePlayer: React.FC<Props> = ({
           </button>
           <button
             onClick={() => handleSizeChange('standard')}
-            className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-all ${
-              size === 'standard' ? 'bg-white text-black font-bold' : 'text-white/40 hover:text-white'
+            aria-label="Standard floating player size"
+            aria-pressed={size === 'standard'}
+            className={`min-w-[26px] min-h-[26px] px-2 py-0.5 rounded-md text-[10px] font-mono transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan ${
+              size === 'standard' ? 'bg-white text-black font-bold' : 'text-white/65 hover:text-white hover:bg-white/10'
             }`}
             title="Standard Widget"
           >
@@ -206,8 +218,10 @@ export const FloatingHomePlayer: React.FC<Props> = ({
           </button>
           <button
             onClick={() => handleSizeChange('expanded')}
-            className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-all ${
-              size === 'expanded' ? 'bg-white text-black font-bold' : 'text-white/40 hover:text-white'
+            aria-label="Expanded floating player size"
+            aria-pressed={size === 'expanded'}
+            className={`min-w-[26px] min-h-[26px] px-2 py-0.5 rounded-md text-[10px] font-mono transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan ${
+              size === 'expanded' ? 'bg-white text-black font-bold' : 'text-white/65 hover:text-white hover:bg-white/10'
             }`}
             title="Expanded Card"
           >
@@ -215,10 +229,12 @@ export const FloatingHomePlayer: React.FC<Props> = ({
           </button>
           <button
             onClick={() => setIsMinimized(true)}
-            className="p-1 text-white/40 hover:text-white transition-colors ml-1"
-            title="Minimize"
+            aria-label="Collapse floating player"
+            className="min-h-[26px] px-2 py-0.5 rounded-md text-[10px] font-semibold text-white/75 hover:text-white hover:bg-white/10 transition-colors ml-1 flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan"
+            title="Collapse floating player"
           >
             <Minimize2 className="w-3 h-3" />
+            <span>Hide</span>
           </button>
         </div>
       </div>

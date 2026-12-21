@@ -102,6 +102,9 @@ export const MixStudioView: React.FC<Props> = ({
   const [analysisA, setAnalysisA] = useState<TrackAnalysis | null>(null);
   const [analysisB, setAnalysisB] = useState<TrackAnalysis | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [hasManualEdits, setHasManualEdits] = useState(false);
+  const [analysisNotice, setAnalysisNotice] = useState<string | null>(null);
+  const prevPlanSummaryRef = useRef<{ landing: number; exit: number; strategy: string } | null>(null);
 
   // Build-to-Cue controls
   const [landingCueSec, setLandingCueSec] = useState<number>(48);
@@ -156,6 +159,9 @@ export const MixStudioView: React.FC<Props> = ({
   // Background musical analysis when Deck A or Deck B changes
   useEffect(() => {
     let cancelled = false;
+    setAnalysisA(null);
+    setAnalysisB(null);
+    setAnalysisNotice(null);
     const run = async () => {
       if (!deckA && !deckB) return;
       setIsAnalyzing(true);
@@ -193,6 +199,34 @@ export const MixStudioView: React.FC<Props> = ({
       djControls
     });
   }, [deckA, deckB, analysisA, analysisB, landingCueSec, exitCueSec, buildupPreset, customBuildupBars, cueSnapMode, style, mode, djControls]);
+
+  const analysisState: 'analyzing' | 'analyzed' | 'provisional' | 'fallback' = useMemo(() => {
+    if (isAnalyzing) return 'analyzing';
+    if (plan?.strategy === 'clean-fallback') return 'fallback';
+    if (analysisA && analysisB) return 'analyzed';
+    return 'provisional';
+  }, [isAnalyzing, analysisA, analysisB, plan?.strategy]);
+
+  // Surface a clear notice whenever background analysis updates a provisional plan
+  useEffect(() => {
+    if (!plan) return;
+    const current = {
+      landing: Math.round(plan.resolvedLandingCueSec),
+      exit: Math.round(plan.exitCueSec),
+      strategy: plan.strategy
+    };
+    const prev = prevPlanSummaryRef.current;
+    if (prev && (analysisA || analysisB) && !isAnalyzing && !hasManualEdits) {
+      const diffs: string[] = [];
+      if (prev.exit !== current.exit) diffs.push(`Deck A ${fmtTime(prev.exit)} → ${fmtTime(current.exit)}`);
+      if (prev.landing !== current.landing) diffs.push(`Deck B ${fmtTime(prev.landing)} → ${fmtTime(current.landing)}`);
+      if (prev.strategy !== current.strategy) diffs.push(`Style: ${prev.strategy.replace('-', ' ')} → ${current.strategy.replace('-', ' ')}`);
+      if (diffs.length > 0) {
+        setAnalysisNotice(`Plan updated after beat analysis: ${diffs.join(' • ')}`);
+      }
+    }
+    prevPlanSummaryRef.current = current;
+  }, [plan?.resolvedLandingCueSec, plan?.exitCueSec, plan?.strategy, analysisA, analysisB, isAnalyzing, hasManualEdits]);
 
   const deckADuration = Math.max(20, analysisA?.durationSec || deckA?.duration || 180);
   const deckBDuration = Math.max(20, analysisB?.durationSec || deckB?.duration || 180);
@@ -237,6 +271,8 @@ export const MixStudioView: React.FC<Props> = ({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const ratio = Math.max(0.03, Math.min(0.95, (clientX - rect.left) / Math.max(1, rect.width)));
+    setHasManualEdits(true);
+    setAnalysisNotice(null);
     setExitCueSec(Number((ratio * deckADuration).toFixed(1)));
   };
 
@@ -245,6 +281,8 @@ export const MixStudioView: React.FC<Props> = ({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const ratio = Math.max(0.05, Math.min(0.95, (clientX - rect.left) / Math.max(1, rect.width)));
+    setHasManualEdits(true);
+    setAnalysisNotice(null);
     setLandingCueSec(Number((ratio * deckBDuration).toFixed(1)));
   };
 
@@ -632,8 +670,42 @@ export const MixStudioView: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {isAnalyzing && <Loader2 className="w-3.5 h-3.5 animate-spin text-lumen-cyan" />}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {analysisState === 'analyzing' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 border border-cyan-400/40 text-cyan-200">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Analyzing…
+              </span>
+            )}
+            {analysisState === 'analyzed' && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300" title="Beat and phrase analysis complete">
+                Analyzed
+              </span>
+            )}
+            {analysisState === 'provisional' && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-200" title="Estimated from track metadata while analysis runs">
+                Provisional
+              </span>
+            )}
+            {analysisState === 'fallback' && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 border border-white/20 text-white/75" title="Using safe clean crossfade fallback">
+                Fallback
+              </span>
+            )}
+            {hasManualEdits && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHasManualEdits(false);
+                  setExitCueSec(null);
+                  setAnalysisNotice(null);
+                }}
+                title="Manual edits are locked. Click to unlock auto-planning."
+                className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-500/20 border border-pink-400/45 text-pink-200 cursor-pointer"
+              >
+                Locked
+              </button>
+            )}
             {(['downbeat', 'beat', 'exact'] as const).map((snap) => (
               <button
                 key={snap}
@@ -652,6 +724,19 @@ export const MixStudioView: React.FC<Props> = ({
         </div>
 
         {/* Deck A Touch-safe Waveform Scrubbing Canvas */}
+        {analysisNotice && (
+          <div className="mb-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[11px] text-amber-100 flex items-center justify-between gap-2">
+            <span>{analysisNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAnalysisNotice(null)}
+              aria-label="Dismiss analysis update notice"
+              className="text-amber-200/80 hover:text-white font-bold px-1 cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
         <div
           ref={waveformARef}
           onPointerDown={(e) => {

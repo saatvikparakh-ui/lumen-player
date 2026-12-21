@@ -72,7 +72,19 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
   const scrubberRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
 
-  // Desktop 5-Second Inactivity Idle Mode: Centers album cover and hides controls when idle
+  // Desktop 5-Second Inactivity Idle Mode: respects prefers-reduced-motion, keyboard focus,
+  // and user-controlled "Always show controls" toggle.
+  const [alwaysShowControls, setAlwaysShowControls] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('lumen_always_show_player_controls');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  });
   const [isControlsVisible, setIsControlsVisible] = useState(true);
   const isControlsVisibleRef = useRef(isControlsVisible);
   const idleTimerRef = useRef<any>(null);
@@ -81,11 +93,33 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
     isControlsVisibleRef.current = isControlsVisible;
   }, [isControlsVisible]);
 
+  const toggleAlwaysShowControls = () => {
+    setAlwaysShowControls((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('lumen_always_show_player_controls', next ? '1' : '0');
+      } catch (_) {}
+      if (next) setIsControlsVisible(true);
+      return next;
+    });
+  };
+
   useEffect(() => {
+    if (alwaysShowControls) {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      setIsControlsVisible(true);
+      return;
+    }
+
     const resetIdle = () => {
       setIsControlsVisible(true);
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
       idleTimerRef.current = setTimeout(() => {
+        // Never hide controls while a control inside the page has keyboard focus
+        const active = document.activeElement;
+        if (active && active !== document.body && active.closest('button, input, [role="slider"], a')) {
+          return;
+        }
         setIsControlsVisible(false);
       }, 5000);
     };
@@ -94,14 +128,16 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
     window.addEventListener('mousemove', resetIdle);
     window.addEventListener('keydown', resetIdle);
     window.addEventListener('mousedown', resetIdle);
+    window.addEventListener('focusin', resetIdle);
 
     return () => {
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
       window.removeEventListener('mousemove', resetIdle);
       window.removeEventListener('keydown', resetIdle);
       window.removeEventListener('mousedown', resetIdle);
+      window.removeEventListener('focusin', resetIdle);
     };
-  }, []);
+  }, [alwaysShowControls]);
 
   // Keep Heart icon synchronized with LikedService updates elsewhere in the app
   useEffect(() => {
@@ -600,13 +636,33 @@ const DesktopCenterStage: React.FC<PlayerStageProps> = ({
                         e.stopPropagation();
                         onOpenQueue();
                       }}
-                      className="p-2.5 rounded-full hover:bg-white/10 text-white/75 hover:text-lumen-cyan transition-all active:scale-90 cursor-pointer"
+                      className="p-2.5 rounded-full hover:bg-white/10 text-white/75 hover:text-lumen-cyan transition-all active:scale-90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan"
                       title="Play Queue & Autoplay"
+                      aria-label="Open play queue"
                     >
                       <ListMusic className="w-4 h-4 text-lumen-cyan" />
                     </button>
                   </>
                 )}
+
+                <div className="w-[1px] h-4 bg-white/10" />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleAlwaysShowControls();
+                  }}
+                  aria-pressed={alwaysShowControls}
+                  aria-label={alwaysShowControls ? 'Allow player controls to auto-hide' : 'Always show player controls'}
+                  title={alwaysShowControls ? 'Controls pinned (click to auto-hide)' : 'Auto-hide after 5s (click to pin controls)'}
+                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition-all active:scale-90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lumen-cyan ${
+                    alwaysShowControls
+                      ? 'bg-lumen-cyan/20 text-lumen-cyan'
+                      : 'text-white/65 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {alwaysShowControls ? 'Pinned' : 'Auto-hide'}
+                </button>
               </div>
             </div>
           </div>
