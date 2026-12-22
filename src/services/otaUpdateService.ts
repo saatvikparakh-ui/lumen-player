@@ -1,13 +1,14 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import {
+  compareVersions,
   decideAndroidOtaAction,
   sanitizeOtaError,
   type AndroidOtaDecision,
   type OtaManifest
 } from './otaUpdateLogic';
 
-export const BUILTIN_APP_VERSION = '2.6.7';
-export const BUILTIN_WEB_BUNDLE_VERSION = '2.6.7';
+export const BUILTIN_APP_VERSION = '2.6.8';
+export const BUILTIN_WEB_BUNDLE_VERSION = '2.6.8';
 
 const MANIFEST_URLS = [
   'https://raw.githubusercontent.com/saatvikparakh-ui/lumen-player/main/ota-manifest.json',
@@ -234,12 +235,19 @@ class OtaUpdateManager {
         // Confirm boot success immediately so rollback watchdog marks current bundle healthy
         await LumenOtaNative.notifyAppReady();
         const info = await LumenOtaNative.getAppInfo();
-        const runningVer =
+        const activeBundleVer =
           info.activeWebBundleVersion && info.activeWebBundleVersion !== 'builtin'
             ? info.activeWebBundleVersion.split('+')[0]
-            : (info.nativeVersionName || BUILTIN_APP_VERSION);
+            : BUILTIN_WEB_BUNDLE_VERSION;
+        const nativeVer = info.nativeVersionName || BUILTIN_APP_VERSION;
+        const runningVer =
+          compareVersions(BUILTIN_APP_VERSION, activeBundleVer) > 0
+            ? BUILTIN_APP_VERSION
+            : compareVersions(activeBundleVer, nativeVer) > 0
+            ? activeBundleVer
+            : nativeVer;
         this.emit({
-          currentVersion: info.nativeVersionName || BUILTIN_APP_VERSION,
+          currentVersion: runningVer,
           nativeVersionCode: info.nativeVersionCode,
           activeWebBundleVersion: info.activeWebBundleVersion
         });
@@ -559,11 +567,20 @@ class OtaUpdateManager {
           return;
         }
 
+        const effectiveActiveVer =
+          info.activeWebBundleVersion && info.activeWebBundleVersion !== 'builtin'
+            ? info.activeWebBundleVersion.split('+')[0]
+            : BUILTIN_WEB_BUNDLE_VERSION;
+        const displayVer =
+          compareVersions(BUILTIN_APP_VERSION, effectiveActiveVer) > 0
+            ? BUILTIN_APP_VERSION
+            : effectiveActiveVer;
         this.emit({
           state: 'up_to_date',
+          currentVersion: displayVer,
           availableVersion: null,
           percent: 0,
-          message: `Lumen v${info.nativeVersionName} is up to date.`,
+          message: `Lumen v${displayVer} is up to date.`,
           lastCheckedAt: Date.now()
         });
       } catch (err: any) {

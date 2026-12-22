@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Play,
   Pause,
@@ -1439,11 +1440,11 @@ export const ArtistHubView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Add Track to Playlist Sheet */}
-      {playlistMenuTrack && (
+      {/* Add Track to Playlist Sheet (portaled above MobileMiniPlayer & MobileBottomNav) */}
+      {playlistMenuTrack && typeof document !== 'undefined' && createPortal(
         <div
           onClick={() => setPlaylistMenuTrack(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4"
+          className="fixed inset-0 z-[10020] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1477,14 +1478,15 @@ export const ArtistHubView: React.FC<Props> = ({
               ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Add Entire Album to Playlist Sheet */}
-      {albumForPlaylistPicker && (
+      {/* Add Entire Album to Playlist Sheet (portaled above MobileMiniPlayer & MobileBottomNav) */}
+      {albumForPlaylistPicker && typeof document !== 'undefined' && createPortal(
         <div
           onClick={() => setAlbumForPlaylistPicker(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4"
+          className="fixed inset-0 z-[10020] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1518,14 +1520,16 @@ export const ArtistHubView: React.FC<Props> = ({
               ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Floating Feedback Toast */}
-      {feedbackToast && (
-        <div className="fixed bottom-44 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-white text-black text-xs font-bold shadow-2xl">
+      {feedbackToast && typeof document !== 'undefined' && createPortal(
+        <div className="fixed bottom-44 left-1/2 -translate-x-1/2 z-[10030] px-4 py-2 rounded-full bg-white text-black text-xs font-bold shadow-2xl">
           {feedbackToast}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
